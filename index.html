@@ -167,6 +167,7 @@ button.chip:hover{border-color:rgba(255,255,255,.25)}
   <div id="ov"></div>
   <div id="hud">
     <div class="chip brand"><b>MB</b> WORLD</div>
+    <button class="chip" id="worldChip" style="display:none;border-color:rgba(0,173,239,.55)">🌐 MB</button>
     <div class="chip" id="zone">MB 광장</div>
     <button class="chip" id="editBtn">✏️ 내 정보</button>
     <button class="chip" id="travelBtn">🚩 이동</button>
@@ -312,7 +313,15 @@ renderer.outputEncoding=THREE.sRGBEncoding;
 
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();
-function setSky(a,b,c2){const c=document.createElement('canvas');c.width=4;c.height=256;const g=c.getContext('2d');const gr=g.createLinearGradient(0,0,0,256);gr.addColorStop(0,a);gr.addColorStop(.55,b);gr.addColorStop(1,c2);g.fillStyle=gr;g.fillRect(0,0,4,256);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;if(scene.background&&scene.background.dispose)scene.background.dispose();scene.background=t;}
+let SKYC=['#7fbbe6','#cfe4f1','#f3e7d6'],WM=null,skyRT=0;
+function setSky(a,b,c2){SKYC=[a,b,c2];drawSky();}
+function drawSky(){const[a,b,c2]=SKYC,c=document.createElement('canvas'),asp=Math.max(.4,Math.min(2.8,innerWidth/Math.max(1,innerHeight))),H=WM?640:256,W=WM?Math.round(H*asp):4;c.width=W;c.height=H;const g=c.getContext('2d');
+  const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,a);gr.addColorStop(.55,b);gr.addColorStop(1,c2);g.fillStyle=gr;g.fillRect(0,0,W,H);
+  if(WM){g.textAlign='center';g.textBaseline='middle';const big=WM.big.split('').join(String.fromCharCode(8202));let fs=H*.15;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;const tw=g.measureText(big).width;if(tw>W*.86){fs*=W*.86/tw;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;}
+    const y=H*.17;g.shadowColor='rgba(0,40,80,.18)';g.shadowBlur=fs*.12;g.fillStyle='rgba(255,255,255,.34)';g.fillText(big,W/2,y);g.shadowBlur=0;
+    g.font=`800 ${Math.max(12,fs*.26)}px "Noto Sans KR",sans-serif`;g.fillStyle='rgba(255,255,255,.42)';g.fillText(WM.small.split('').join(' '),W/2,y+fs*.72);}
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;if(scene.background&&scene.background.dispose)scene.background.dispose();scene.background=t;}
+addEventListener('resize',()=>{if(!WM)return;clearTimeout(skyRT);skyRT=setTimeout(drawSky,250);});
 setSky('#7fbbe6','#cfe4f1','#f3e7d6');
 const SKY=new THREE.Color('#efe6d8');scene.fog=new THREE.Fog(SKY,55,150);
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.78;
@@ -992,26 +1001,27 @@ function initArtifact(){
 let retry=0;
 function initWS(){
   setConn(false,'연결 중…');
-  try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');}catch(e){setConn(false,'서버 연결 실패');return;}
+  try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?w='+encodeURIComponent(new URLSearchParams(location.search).get('w')||''));}catch(e){setConn(false,'서버 연결 실패');return;}
   ws.onopen=()=>{retry=0;};
   ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data);}catch(e){return;}
     if(m.type==='hello_req'){needCode=!!m.needCode;$('#codeWrap').style.display=needCode?'block':'none';if(joined)sendHello();}
     else if(m.type==='denied'){welcomed=false;if(joined){joined=false;openProfile('join');}$('#jerr').textContent=m.reason==='code'?'입장 코드가 맞지 않아요.':'입장할 수 없어요.';}
     else if(m.type==='welcome'){welcomed=true;const old=myKey;myKey=m.id;if(meAv){AV.delete(old);AV.set(myKey,meAv);meAv.key=myKey;if(!meAv.g.parent)scene.add(meAv.g);meAv.g.visible=!race.on;}
       for(const k of [...AV.keys()])if(k!==myKey)removeAvatar(k);
-      (m.peers||[]).forEach(p=>upsertPeer(p.id,p));(m.history||[]).forEach(x=>addMsg({...x,_id:x.id}));if(m.board)applyBoard(m.board);if(m.news)setNews(m.news);setGo610(m.go610);if(m.wx&&m.wx.code!=null)applyWeather(m.wx);statsReady(m.mystats||null);
+      (m.peers||[]).forEach(p=>upsertPeer(p.id,p));(m.history||[]).forEach(x=>addMsg({...x,_id:x.id}));setWorld(m);if(m.board)applyBoard(m.board);if(m.news)setNews(m.news);setGo610(m.go610);if(m.wx&&m.wx.code!=null)applyWeather(m.wx);statsReady(m.mystats||null);
       setConn(true);$('#join').classList.add('hide');push(true);}
     else if(m.type==='peer') upsertPeer(m.id,m);
     else if(m.type==='leave'){if(m.id!==myKey)removeAvatar(m.id);peopleDirty=true;}
     else if(m.type==='chat'&&m.m) addMsg({...m.m,_id:m.m.id});
     else if(m.type==='board')applyBoard(m);
     else if(m.type==='news')setNews(m.items);
+    else if(m.type==='wnews')setWNews(m.items);
     else if(m.type==='go610')setGo610(m.stage);
     else if(m.type==='weather')applyWeather(m.wx);
     else if(m.type==='promo')showPromo(m);
     else if(m.type==='notice') sys(clean(m.text,120));
   };
-  ws.onclose=()=>{welcomed=false;setConn(false,'다시 연결 중…');for(const k of [...AV.keys()])if(k!==myKey)removeAvatar(k);setTimeout(initWS,Math.min(8000,1000*2**retry++));};
+  ws.onclose=ev=>{if(ev&&ev.code===4001){welcomed=false;setConn(false,'링크가 바뀌었어요 · 새 링크로 들어와 주세요');return;}welcomed=false;setConn(false,'다시 연결 중…');for(const k of [...AV.keys()])if(k!==myKey)removeAvatar(k);setTimeout(initWS,Math.min(8000,1000*2**retry++));};
 }
 function applyBoard(b){board.players=(b.players||[]).map(x=>({n:clean(x.n,16),p:clean(x.p,24),c:okColor(x.c),pts:+x.pts||0,bolts:+x.bolts||0,best:+x.best||0,streak:+x.streak||0,me:x.id===myKey}));
   board.wishes=(b.wishes||[]).map(x=>({t:clean(x.t,40),n:clean(x.n,16),p:clean(x.p,24),c:okColor(x.c),d:String(x.d||''),ts:+x.ts||0}));board.totalBolts=+b.totalBolts||0;boardChanged();}
@@ -1161,7 +1171,7 @@ bgmPaint();setInterval(()=>bgmCheck(true),30000);
 ['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{if(joined&&bgmOn&&bga(outKey).a.paused)bgmStart();},{passive:true}));
 document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const k in BGA)BGA[k].a.pause();}else if(joined&&bgmOn){bgmStart();}});
 $('#camBtn').onclick=()=>{camMode=camMode==='third'?'top':'third';zoomF=camMode==='third'?1.25:(MOBILE?1.45:1.4);try{localStorage.setItem('mbworld.cam',camMode);}catch(e){}toast(camMode==='third'?'🎥 가까이 보기':'🗺️ 위에서 보기');};
-const DESTS=[['🏛️ MB 홀',1200,520],['⛲ MB 광장',1200,890],['📢 스크린 광장',1600,-130],['🚗 드라이브 스테이션',2170,680],['🚘 쇼룸',440,600],['🔧 MB 서비스센터',440,1000],['☕ MB 카페',1950,1000],['🏎️ 테스트 트랙',1200,1080],['🔥 숲속 캠프파이어',-1200,840],['⛰️ 산마루 정자',1200,-440],['🏘️ 햇살 주택가',2700,750],['🛝 동네 공원',3950,1060],['🌉 북쪽 강다리',1235,-1000],['🏁 그랑프리 출발선',GP.x,GP.y-ROAD_HW-110],...TOWERS.map(t=>['🗼 '+t.name,t.cx+t.S+t.W/2,t.cy-t.S+t.L+45]),['🌼 풍차 언덕',2500,2770]];
+const DESTS=[['🏛️ MB 홀',1200,520],['⛲ MB 광장',1200,890],['📢 스크린 광장',1600,-130],['📌 우리 월드 전광판',1000,-250],['🚗 드라이브 스테이션',2170,680],['🚘 쇼룸',440,600],['🔧 MB 서비스센터',440,1000],['☕ MB 카페',1950,1000],['🏎️ 테스트 트랙',1200,1080],['🔥 숲속 캠프파이어',-1200,840],['⛰️ 산마루 정자',1200,-440],['🏘️ 햇살 주택가',2700,750],['🛝 동네 공원',3950,1060],['🌉 북쪽 강다리',1235,-1000],['🏁 그랑프리 출발선',GP.x,GP.y-ROAD_HW-110],...TOWERS.map(t=>['🗼 '+t.name,t.cx+t.S+t.W/2,t.cy-t.S+t.L+45]),['🌼 풍차 언덕',2500,2770]];
 function teleport(x,y){for(let i=0;i<80;i++){const a=Math.random()*6.28,d=i===0?0:20+i*4,nx=x+Math.cos(a)*d,ny=y+Math.sin(a)*d;if(!hits(nx,ny)&&!inWater(nx,ny)){me.x=nx;me.y=ny;target=null;me.sit=false;push(true);camPos.set(U(nx),12,U(ny)+16);return true;}}return false;}
 $('#travelBtn').onclick=()=>{if(!joined||race.on)return;$('#act').classList.remove('hide');actOpen={id:'travel'};const b=actShell('🚩 어디로 갈까요?','누르면 바로 이동해요. 천천히 걸어가도 좋아요 🚶');
   const grid=el('div');grid.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px';
@@ -1247,6 +1257,52 @@ function openNews(){$('#act').classList.remove('hide');actOpen={id:'news'};const
     b.append(card);}
   closeBtn(b);}
 
+/* ---------- 월드 (13개) · 월드 전용 전광판 ---------- */
+let WORLD={id:'',label:'',admin:false,list:[]},WNEWS=[],wbCv=null,wbG=null,wbTex=null,wbT=0,wbI=0,wbKey='';
+const WCOL={all:'#00adef',mbk:'#00adef',hsmc:'#3ddc84',hsml:'#ff9f43',hstc:'#a29bfe',jam:'#ff6b81',jin:'#1dd1a1',kcc:'#feca57',khm:'#54a0ff',mto:'#ff7f50',ssm:'#48dbfb',star:'#f368e0',tmm:'#c8d6e5'};
+const WBD={x:1000,y:-410,w:220,y0:2.2};
+function setWorld(m){if(!m.world)return;WORLD={id:m.world,label:m.wlabel||m.world,admin:!!m.admin,list:Array.isArray(m.worlds)?m.worlds:[]};
+  WM=WORLD.id==='all'?{big:'MB WORLD',small:'ALL PARTNERS'}:{big:WORLD.label,small:'MB WORLD'};drawSky();
+  const ch=$('#worldChip');ch.style.display='';ch.textContent='🌐 '+(WORLD.id==='all'?'전체':WORLD.label)+(WORLD.list.length>1?' ▾':'');
+  document.title='MB World · '+(WORLD.id==='all'?'전체':WORLD.label);setWNews(m.wnews);}
+function setWNews(items){WNEWS=(Array.isArray(items)?items:[]).filter(n=>n&&n.t).slice(0,6).map(n=>({id:String(n.id||''),t:String(n.t).slice(0,40),d:String(n.d||'').slice(0,80),u:safeUrl(n.u)}));wbI=0;wbT=0;wbKey='';
+  const sig=WNEWS.map(n=>n.id).join(','),k='mbworld.wnews.'+WORLD.id;let last='';try{last=localStorage.getItem(k)||'';}catch(e){}if(sig&&last!==sig&&joined)toast('📌 우리 월드 전광판에 새 소식이 있어요');
+  if(actOpen&&actOpen.id==='wnews')openWNews();}
+function wbList(){const L=WORLD.id==='all'?'전체':WORLD.label;return WNEWS.length?WNEWS:[{t:`${L} 월드에 오신 걸 환영해요`,d:'우리끼리 나누는 소식이 여기에 올라와요 ☕'}];}
+function buildWorldBoard(){const{x,y,w,y0}=WBD,h=Math.round(w*9/16);WBD.h=h;
+  for(const dx of [-w/2+14,w/2-14])CY(x+dx,y,7,y0+.3,'#2e3238',{seg:10,obst:true});
+  add(new THREE.BoxGeometry(U(w)+.5,U(h)+.5,.5),M('#1b1d22',{metalness:.6,roughness:.4,flatShading:false}),U(x),y0+U(h)/2,U(y));
+  wbCv=document.createElement('canvas');wbCv.width=1280;wbCv.height=720;wbG=wbCv.getContext('2d');
+  wbTex=new THREE.CanvasTexture(wbCv);wbTex.encoding=THREE.sRGBEncoding;wbTex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+  const scr=new THREE.Mesh(new THREE.PlaneGeometry(U(w),U(h)),new THREE.MeshBasicMaterial({map:wbTex,toneMapped:false}));scr.position.set(U(x),y0+U(h)/2,U(y)+.26);scene.add(scr);
+  const back=new THREE.Mesh(new THREE.PlaneGeometry(U(w),U(h)),M('#2a2d34'));back.rotation.y=Math.PI;back.position.set(U(x),y0+U(h)/2,U(y)-.26);scene.add(back);drawWorldBoard(0);}
+function wrapTxt(g,t,maxW){const out=[];let line='';for(const ch of t){const tt=line+ch;if(g.measureText(tt).width>maxW&&line){out.push(line);line=ch;}else line=tt;}if(line)out.push(line);return out;}
+function drawWorldBoard(dt){if(!wbG)return;wbT+=dt;const list=wbList();if(wbT>8){wbT=0;wbI=(wbI+1)%list.length;}const n=list[wbI%list.length],col=WCOL[WORLD.id]||'#00adef',L=WORLD.id==='all'?'전체':WORLD.label||'MB';
+  const key=[WORLD.id,wbI,list.length,n.t,n.d,n.u].join('|');if(key===wbKey)return;wbKey=key;
+  const g=wbG,sc=wbCv.width/1024,W2=1024,H2=wbCv.height/sc;g.setTransform(sc,0,0,sc,0,0);g.fillStyle='#06080b';g.fillRect(0,0,W2,H2);
+  g.fillStyle=col;g.fillRect(0,0,W2,92);g.fillStyle='#061018';g.textBaseline='middle';g.textAlign='left';g.font='900 50px "Noto Sans KR", sans-serif';g.fillText('📌 '+L+' 월드 소식',30,48);
+  g.textAlign='right';g.font='700 34px "Noto Sans KR", sans-serif';g.fillText((wbI%list.length+1)+' / '+list.length,W2-30,48);g.textAlign='left';
+  g.fillStyle='#ffffff';g.font='900 74px "Noto Sans KR", sans-serif';const tl=wrapTxt(g,n.t,W2-70).slice(0,2);tl.forEach((l,i)=>g.fillText(l,34,175+i*88));
+  g.fillStyle='#cfd3da';g.font='500 42px "Noto Sans KR", sans-serif';wrapTxt(g,n.d||'',W2-70).slice(0,2).forEach((l,i)=>g.fillText(l,34,175+tl.length*88+20+i*56));
+  g.fillStyle=n.u?'#3ddc84':'#8a909a';g.font='700 34px "Noto Sans KR", sans-serif';g.fillText(n.u?'▶ 앞의 📌 표시를 눌러 링크 열기':'▶ 앞의 📌 표시에서 모두 보기',34,H2-40);
+  g.setTransform(1,0,0,1,0,0);wbTex.needsUpdate=true;}
+function openWNews(){$('#act').classList.remove('hide');actOpen={id:'wnews'};const L=WORLD.id==='all'?'전체':WORLD.label;
+  try{localStorage.setItem('mbworld.wnews.'+WORLD.id,WNEWS.map(n=>n.id).join(','));}catch(e){}
+  const b=actShell(`📌 ${L} 월드 전광판`,`${L} 월드에만 보이는 소식이에요.`);
+  for(const n of wbList()){const card=el('div');card.style.cssText='background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px;margin-top:10px;text-align:left';
+    const t=el('div',null,n.t);t.style.cssText=`font-weight:800;font-size:15px;color:${WCOL[WORLD.id]||'#ffd36b'}`;card.append(t);
+    if(n.d){const d=el('div',null,n.d);d.style.cssText='font-size:13px;color:var(--sub,#9aa0aa);margin-top:4px;line-height:1.6';card.append(d);}
+    if(n.u){const a=el('a','btn','열기 ↗');a.href=n.u;a.target='_blank';a.rel='noopener noreferrer';a.style.cssText='display:block;margin-top:10px;text-decoration:none;text-align:center';card.append(a);}
+    b.append(card);}
+  closeBtn(b);}
+function openWorlds(){if(WORLD.list.length<2){toast(`🌐 지금 ${WORLD.id==='all'?'전체':WORLD.label} 월드에 있어요`);return;}
+  $('#act').classList.remove('hide');actOpen={id:'worlds'};const b=actShell('🌐 월드 이동',WORLD.admin?'관리자는 모든 월드에 들어갈 수 있어요.':'들어갈 수 있는 월드예요.');
+  const grid=el('div');grid.style.cssText='display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px';
+  for(const [id,label] of WORLD.list){const bt=el('button','btn'+(id===WORLD.id?'':' ghost'),id==='all'?'전체':label);bt.style.cssText=`margin:0;padding:12px 4px;${id===WORLD.id?'':'color:var(--txt);'}border-left:4px solid ${WCOL[id]||'#00adef'}`;
+    bt.onclick=()=>{if(id===WORLD.id){closeAct();return;}location.href='/?w='+encodeURIComponent(id);};grid.append(bt);}
+  b.append(grid);closeBtn(b);}
+$('#worldChip').addEventListener('click',openWorlds);
+
 /* ---------- Go 610 캠페인 (캠프 1·2·3 → 정상) ---------- */
 const G610=[{k:'camp1',t:'CAMP 1',s:'The climb begins',gear:'🔦 헤드랜턴'},{k:'camp2',t:'CAMP 2',s:'Hold the rope',gear:'🪢 등반 로프'},{k:'camp3',t:'CAMP 3',s:'The last ridge',gear:'⛏️ 아이스액스'},{k:'summit',t:'SUMMIT',s:'We made it together',gear:'🚩 Summit 610 깃발'}];
 let goStage=0;const goImg={};
@@ -1309,6 +1365,7 @@ const SPOTS=[
   {id:'wish',x:1200,y:864,icon:'🪙',label:'분수에 오늘의 다짐'},
   {id:'coffee',x:1810,y:1064,icon:'☕',label:'커피 한 잔'},
   {id:'news',x:1600,y:-420,icon:'📢',label:'전광판 소식 보기'},
+  {id:'wnews',x:1000,y:-312,icon:'📌',label:'우리 월드 전광판'},
   {id:'drive',x:2170,y:640,icon:'🚗',label:'드라이브 (세단·오토바이)'},
 ];
 function buildSpots(){for(const s of SPOTS){
@@ -1345,6 +1402,7 @@ function closeBtn(b,label='닫기'){const c=el('button','btn ghost',label);c.onc
 function openAct(id){
   if(id==='sit'){toggleSit();return;}
   if(id==='news'){openNews();return;}
+  if(id==='wnews'){openWNews();return;}
   if(id==='drive'){actDrive();return;}
   if(!joined||!stLoaded){toast('잠시만요, 기록을 불러오는 중이에요');return;}dayRoll();
   if(id==='coffee'){if(st.day.coffee<3){st.day.coffee++;gain(2,`☕ 커피 한 잔의 여유 (${st.day.coffee}/3)`);}else toast('오늘 커피 포인트는 다 받았어요 ☕ 그래도 한 잔 더!');emote('☕');tok(520,.3);return;}
@@ -1882,7 +1940,7 @@ function step(now){
   for(const s of SPOTS){if(s.sp){s.sp.visible=!race.on&&s!==nearSpot;s.ring.visible=!race.on;s.sp.position.y=3.3+Math.sin(tt*2+s.x)*.18;s.ring.scale.setScalar(1+Math.sin(tt*3+s.y)*.06);}}
   for(const n of NPCS){n.ph=(n.ph||0)+dt*3;n.arms[1].rotation.x=-.6+Math.sin(n.ph)*.5;n.arms[0].rotation.x=Math.sin(n.ph*.5)*.15;}
   if(fireFX){const f=1+Math.sin(tt*13)*.08+Math.sin(tt*7.3)*.06;fireFX.f1.scale.set(f,1+Math.sin(tt*9)*.12,f);fireFX.f2.scale.setScalar(1+Math.sin(tt*11+1)*.1);fireFX.pl.intensity=1.4+Math.sin(tt*15)*.25;}
-  {bbAcc=(bbAcc||0)+dt;if(bbAcc>.05){drawBillboard(bbAcc);bbAcc=0;}}
+  {bbAcc=(bbAcc||0)+dt;if(bbAcc>.05){drawBillboard(bbAcc);drawWorldBoard(bbAcc);bbAcc=0;}}
   for(const b of BRIDGES){if(!b.mats)continue;const under=meAv&&meAv.sw&&Math.abs(me.x-b.x)<BR_L+60&&Math.abs(me.y-b.y)<BR_L+60;const tg=under?.28:1;if(Math.abs(b.op-tg)>.01){b.op+=(tg-b.op)*Math.min(1,dt*6);for(const m of b.mats){m.opacity=b.op;m.depthWrite=b.op>.95;}}}
   for(const f of towerAnims)f(dt,tt);
   treasureTick(dt,tt);sparkleTick(dt,now);
@@ -1959,12 +2017,12 @@ function drawMini(){const sx=mini.width/(WB.x1-WB.x0),sy=mini.height/(WB.y1-WB.y
 
 /* ---------- boot ---------- */
 resize();
-let built=false;const build=()=>{if(built)return;built=true;buildWorld();buildExpansion();buildBillboard();buildDriveStation();buildTreasures();buildMiniBg();buildSpots();scene.traverse(o=>{const m=o.material;if(m&&m.isMeshStandardMaterial){m.envMapIntensity=m.isMeshPhysicalMaterial?1.0:(m.metalness>.5?.8:.28);m.needsUpdate=true;}});$('#loading').remove();};
+let built=false;const build=()=>{if(built)return;built=true;buildWorld();buildExpansion();buildBillboard();buildWorldBoard();buildDriveStation();buildTreasures();buildMiniBg();buildSpots();scene.traverse(o=>{const m=o.material;if(m&&m.isMeshStandardMaterial){m.envMapIntensity=m.isMeshPhysicalMaterial?1.0:(m.metalness>.5?.8:.28);m.needsUpdate=true;}});$('#loading').remove();};
 Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,1500))]).then(build);
 requestAnimationFrame(step);
 if(MODE==='artifact')initArtifact();else if(MODE==='ws')initWS();else{setConn(false,'혼자 둘러보는 중');statsReady(null);}
 renderLog();
-if(/[?&]debug\b/.test(location.search))window.__mb={applyWeather,get outKey(){return outKey},pickOut,bgmCheck,get BGA(){return BGA},get cam(){return camera},get bbF(){return bbFrame},openNews,gearN,bbList,get goStage(){return goStage},get goImg(){return goImg},get bbCv(){return bbCv},gain,applySkin,me,get meAv(){return meAv},openAct,race,driveEnter,get TRS(){return TRS},get st(){return st},raceEnter,ROAD_LEN,ROAD_HW,f1car,sedanCar,bike3,THREE,drop,dropJump,TOWERS,floorY,RECTS,CIRC,applyWeather,ROAD_PTS,RIVER_PTS,densify,inWater,riverDist,get meAv(){return meAv},raceEnter,keys,hits,teleport,DESTS,regionName,get st(){return st;},get fade(){return [FADE.length,fadeHits.size,camMode,camera.position.toArray().map(v=>+v.toFixed(1))];}};
+if(/[?&]debug\b/.test(location.search))window.__mb={get WORLD(){return WORLD},get WM(){return WM},openWorlds,openWNews,applyWeather,get outKey(){return outKey},pickOut,bgmCheck,get BGA(){return BGA},get cam(){return camera},get bbF(){return bbFrame},openNews,gearN,bbList,get goStage(){return goStage},get goImg(){return goImg},get bbCv(){return bbCv},gain,applySkin,me,get meAv(){return meAv},openAct,race,driveEnter,get TRS(){return TRS},get st(){return st},raceEnter,ROAD_LEN,ROAD_HW,f1car,sedanCar,bike3,THREE,drop,dropJump,TOWERS,floorY,RECTS,CIRC,applyWeather,ROAD_PTS,RIVER_PTS,densify,inWater,riverDist,get meAv(){return meAv},raceEnter,keys,hits,teleport,DESTS,regionName,get st(){return st;},get fade(){return [FADE.length,fadeHits.size,camMode,camera.position.toArray().map(v=>+v.toFixed(1))];}};
 })();
 </script>
 </body>
