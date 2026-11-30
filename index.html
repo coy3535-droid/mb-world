@@ -22,6 +22,9 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Noto Sa
 .bub::after{content:'';position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-top-color:#fff;border-bottom:0}
 .emo{position:absolute;transform:translate(-50%,-100%);font-size:30px;animation:pop 3.2s ease-out forwards}
 @keyframes pop{0%{opacity:0;margin-top:10px}10%{opacity:1;margin-top:0}75%{opacity:1}100%{opacity:0;margin-top:-26px}}
+#wmark{position:absolute;left:0;right:0;top:calc(64px + var(--st));text-align:center;pointer-events:none;font:900 clamp(30px,7vw,64px)/1 'Noto Sans KR',sans-serif;letter-spacing:.12em;color:rgba(255,255,255,.5);-webkit-text-stroke:1px rgba(0,20,40,.25);text-shadow:0 2px 14px rgba(0,30,60,.45);z-index:0}
+#wmark small{display:block;font-size:.26em;letter-spacing:.5em;margin-top:.35em;color:rgba(255,255,255,.3)}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:540px){#wmark{font-size:30px}}
 #hud{position:absolute;top:calc(12px + var(--st));left:12px;right:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .chip{background:rgba(14,15,18,.82);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:7px 14px;font-size:13px;white-space:nowrap;color:var(--txt)}
 button.chip{cursor:pointer;font:inherit;font-size:13px}
@@ -165,6 +168,7 @@ button.chip:hover{border-color:rgba(255,255,255,.25)}
   <canvas id="cv" tabindex="0"></canvas>
   <div id="loading">MB World 불러오는 중…</div>
   <div id="ov"></div>
+  <div id="wmark" aria-hidden="true"></div>
   <div id="hud">
     <div class="chip brand"><b>MB</b> WORLD</div>
     <button class="chip" id="worldChip" style="display:none;border-color:rgba(0,173,239,.55)">🌐 MB</button>
@@ -315,9 +319,9 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();
 let SKYC=['#7fbbe6','#cfe4f1','#f3e7d6'],WM=null,skyRT=0;
 function setSky(a,b,c2){SKYC=[a,b,c2];drawSky();}
-function drawSky(){const[a,b,c2]=SKYC,c=document.createElement('canvas'),asp=Math.max(.4,Math.min(2.8,innerWidth/Math.max(1,innerHeight))),H=WM?640:256,W=WM?Math.round(H*asp):4;c.width=W;c.height=H;const g=c.getContext('2d');
+function drawSky(){const[a,b,c2]=SKYC,c=document.createElement('canvas'),asp=Math.max(.4,Math.min(2.8,innerWidth/Math.max(1,innerHeight))),H=WM&&WM.sky?640:256,W=WM&&WM.sky?Math.round(H*asp):4;c.width=W;c.height=H;const g=c.getContext('2d');
   const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,a);gr.addColorStop(.55,b);gr.addColorStop(1,c2);g.fillStyle=gr;g.fillRect(0,0,W,H);
-  if(WM){g.textAlign='center';g.textBaseline='middle';const big=WM.big.split('').join(String.fromCharCode(8202));let fs=H*.15;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;const tw=g.measureText(big).width;if(tw>W*.86){fs*=W*.86/tw;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;}
+  if(WM&&WM.sky){g.textAlign='center';g.textBaseline='middle';const big=WM.big.split('').join(String.fromCharCode(8202));let fs=H*.15;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;const tw=g.measureText(big).width;if(tw>W*.86){fs*=W*.86/tw;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;}
     const y=H*.17;g.shadowColor='rgba(0,40,80,.18)';g.shadowBlur=fs*.12;g.fillStyle='rgba(255,255,255,.34)';g.fillText(big,W/2,y);g.shadowBlur=0;
     g.font=`800 ${Math.max(12,fs*.26)}px "Noto Sans KR",sans-serif`;g.fillStyle='rgba(255,255,255,.42)';g.fillText(WM.small.split('').join(' '),W/2,y+fs*.72);}
   const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;if(scene.background&&scene.background.dispose)scene.background.dispose();scene.background=t;}
@@ -1263,8 +1267,19 @@ const WCOL={all:'#00adef',mbk:'#00adef',hsmc:'#3ddc84',hsml:'#ff9f43',hstc:'#a29
 const WBD={x:1000,y:-410,w:220,y0:2.2};
 function setWorld(m){if(!m.world)return;WORLD={id:m.world,label:m.wlabel||m.world,admin:!!m.admin,list:Array.isArray(m.worlds)?m.worlds:[]};
   WM=WORLD.id==='all'?{big:'MB WORLD',small:'ALL PARTNERS'}:{big:WORLD.label,small:'MB WORLD'};drawSky();
+  $('#wmark').innerHTML='';$('#wmark').append(document.createTextNode(WM.big),Object.assign(document.createElement('small'),{textContent:WM.small}));buildGroundMark();placeWMark();
   const ch=$('#worldChip');ch.style.display='';ch.textContent='🌐 '+(WORLD.id==='all'?'전체':WORLD.label)+(WORLD.list.length>1?' ▾':'');
   document.title='MB World · '+(WORLD.id==='all'?'전체':WORLD.label);setWNews(m.wnews);}
+function placeWMark(){const h=$('#hud'),w=$('#wmark');if(!h||!w)return;w.style.top=(h.getBoundingClientRect().bottom+10)+'px';}
+addEventListener('resize',()=>setTimeout(placeWMark,60));
+let gMarks=[];
+function buildGroundMark(){for(const m of gMarks){scene.remove(m);m.geometry.dispose();m.material.map.dispose();m.material.dispose();}gMarks=[];
+  const c=document.createElement('canvas');c.width=2048;c.height=640;const g=c.getContext('2d');g.textAlign='center';g.textBaseline='middle';
+  const big=WM.big.split('').join(String.fromCharCode(8202));let fs=380;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;const tw=g.measureText(big).width;if(tw>1900){fs*=1900/tw;g.font=`900 ${fs}px "Noto Sans KR",sans-serif`;}
+  g.fillStyle='rgba(255,255,255,.55)';g.fillText(big,1024,270);g.font='800 110px "Noto Sans KR",sans-serif';g.fillStyle='rgba(255,255,255,.45)';g.fillText(WM.small.split('').join(' '),1024,540);
+  const tex=new THREE.CanvasTexture(c);tex.encoding=THREE.sRGBEncoding;tex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+  for(const [x,y,w] of [[1200,1010,300],[1600,-150,380]]){const h=w*640/2048,mat=new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,toneMapped:false});
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(U(w),U(h)),mat);m.rotation.x=-Math.PI/2;m.position.set(U(x),floorY(x,y)+.04,U(y));m.renderOrder=2;scene.add(m);gMarks.push(m);}}
 function setWNews(items){WNEWS=(Array.isArray(items)?items:[]).filter(n=>n&&n.t).slice(0,6).map(n=>({id:String(n.id||''),t:String(n.t).slice(0,40),d:String(n.d||'').slice(0,80),u:safeUrl(n.u)}));wbI=0;wbT=0;wbKey='';
   const sig=WNEWS.map(n=>n.id).join(','),k='mbworld.wnews.'+WORLD.id;let last='';try{last=localStorage.getItem(k)||'';}catch(e){}if(sig&&last!==sig&&joined)toast('📌 우리 월드 전광판에 새 소식이 있어요');
   if(actOpen&&actOpen.id==='wnews')openWNews();}
