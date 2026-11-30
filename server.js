@@ -23,7 +23,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const FILE = path.join(DATA_DIR, 'world.json');
 let store = { chat: [], chatW: {}, players: {}, wishes: {}, worldSalt: {}, news: [], wnews: {}, go610: 1 };
 try { store = Object.assign(store, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch (e) {}
-store.chatW = store.chatW || {}; store.wnews = store.wnews || {}; store.worldSalt = store.worldSalt || {};
+store.chatW = store.chatW || {}; store.chatQ = store.chatQ || {}; store.wnews = store.wnews || {}; store.worldSalt = store.worldSalt || {};
 if (!store.newsEdited) { try { store.news = JSON.parse(fs.readFileSync(path.join(__dirname, 'news.json'), 'utf8')); } catch (e) { store.news = store.news || []; } }
 let saveTimer = null;
 function save() {
@@ -67,6 +67,12 @@ function normStats(s) {
   };
 }
 
+// ---------- anonymous random nicknames (same lists as client) ----------
+const NA = ['포근한','느긋한','반짝이는','용감한','다정한','씩씩한','조용한','유쾌한','상냥한','멋진','슬기로운','부지런한','행복한','신나는','든든한','산뜻한','차분한','명랑한','따뜻한','재빠른','엉뚱한','수줍은','당당한','성실한','배고픈','졸린','호기심많은','낭만적인','깔끔한','꼼꼼한'];
+const NN = ['수달','펭귄','고래','여우','판다','다람쥐','부엉이','돌고래','토끼','코알라','고양이','강아지','햄스터','알파카','라쿤','미어캣','거북이','기린','사슴','곰','물개','오리','참새','고슴도치','치타','라마','두더지','해달','앵무새','하마'];
+const nickOf = s => { s = Math.abs(s | 0); return NA[s % NA.length] + ' ' + NN[Math.floor(s / NA.length) % NN.length] + ' ' + (Math.floor(s / (NA.length * NN.length)) % 90 + 10); };
+const BADW = /(씨\s*발|시\s*발|ㅅ\s*ㅂ|ㅆ\s*ㅂ|병\s*신|ㅂ\s*ㅅ|개\s*새|좆|존\s*나|지\s*랄|미친\s*[놈년]|꺼\s*져|닥\s*쳐|fuck|shit|bitch)/gi;
+const CHAT_DAY = 10;
 // ---------- worlds & permanent invite links ----------
 const WORLDS = [['all', '전체'], ['mbk', 'MBK'], ['hsmc', 'HSMC'], ['hsml', 'HSML'], ['hstc', 'HSTC'], ['jam', 'JAM'], ['jin', 'JIN'], ['kcc', 'KCC'], ['khm', 'KHM'], ['mto', 'MTO'], ['ssm', 'SSM'], ['star', 'STAR'], ['tmm', 'TMM']];
 const WL = Object.fromEntries(WORLDS);
@@ -135,6 +141,8 @@ async function adminPage(req) {
 <div class="row"><button type="button" class="g" data-share="M_${w}">📤 한국어 문구</button><button type="button" class="g" data-share="E_${w}">📤 English</button></div>
 <textarea id="M_${w}" rows="6" readonly>${esc(msgOf(w, link))}</textarea><textarea id="E_${w}" rows="4" readonly style="margin-top:6px">${esc(msgEnOf(w, link))}</textarea>
 ${qr ? `<div class="qr">${qr}</div>` : ''}
+<div class="l" style="margin-top:14px">💬 최근 한마디 (익명 · 부적절하면 삭제)</div>
+${((store.chatW || {})[w] || []).slice(-15).reverse().map(x => `<div class="it"><div><b>${esc(x.n)}</b> <span>${new Date(x.ts + 9 * 3600e3).toISOString().slice(5, 16).replace('T', ' ')}</span><br>${esc(x.t)}</div><form method="post" action="/admin/chatdel?key=${K}&w=${w}&id=${esc(x.id)}"><button class="g" type="submit" style="width:auto;padding:6px 10px;margin:0">삭제</button></form></div>`).join('') || '<div class="s" style="margin-top:0">아직 없어요.</div>'}
 <div class="l" style="margin-top:14px">📌 ${esc(label)} 월드 전광판 (이 월드에만 보여요 · 최대 6개)</div>
 ${wn.map(x => `<div class="it"><div><b>${esc(x.t)}</b>${x.d ? `<br><span>${esc(x.d)}</span>` : ''}${x.u ? `<br><a href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.u)}</a>` : ''}</div><form method="post" action="/admin/wnews?key=${K}&w=${w}"><input type="hidden" name="del" value="${esc(x.id)}"><button class="g" type="submit" style="width:auto;padding:6px 10px;margin:0">삭제</button></form></div>`).join('')}
 <form method="post" action="/admin/wnews?key=${K}&w=${w}"><input name="t" maxlength="40" placeholder="제목" required><input name="d" maxlength="80" placeholder="한 줄 설명 (선택)"><input name="u" maxlength="500" placeholder="링크 https://... (선택)" inputmode="url"><button type="submit">${esc(label)} 전광판에 올리기</button></form>
@@ -178,7 +186,7 @@ const server = http.createServer((req, res) => {
   if (req.url === '/healthz') { res.end('ok'); return; }
   const u0 = new URL(req.url, 'http://x');
   if (u0.pathname === '/weather') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(WX || {})); return; }
-  if (u0.pathname === '/admin' || u0.pathname === '/admin/rotate' || u0.pathname === '/admin/news' || u0.pathname === '/admin/go610' || u0.pathname === '/admin/wnews' || u0.pathname === '/admin/visits.csv') {
+  if (u0.pathname === '/admin' || u0.pathname === '/admin/rotate' || u0.pathname === '/admin/news' || u0.pathname === '/admin/go610' || u0.pathname === '/admin/wnews' || u0.pathname === '/admin/chatdel' || u0.pathname === '/admin/visits.csv') {
     if (!ADMIN_KEY || !LINK_SECRET || !safeEq(u0.searchParams.get('key') || '', ADMIN_KEY)) { res.writeHead(404); res.end('not found'); return; }
     if (u0.pathname === '/admin/visits.csv') {
       const d = (u0.searchParams.get('day') || '').match(/^\d{4}-\d{2}-\d{2}$/) ? u0.searchParams.get('day') : kstDay(), V = (store.visits || {})[d] || {};
@@ -193,6 +201,10 @@ const server = http.createServer((req, res) => {
         for (const [ows, oc] of online) if (oc.world === aw && !oc.admin) ows.close(4001, 'rotated');
       }
       res.writeHead(303, { location: back }); res.end(); return;
+    }
+    if (u0.pathname === '/admin/chatdel' && req.method === 'POST' && isWorld(aw)) {
+      const id = u0.searchParams.get('id') || ''; store.chatW[aw] = (store.chatW[aw] || []).filter(x => x.id !== id); save();
+      broadcast({ type: 'chatdel', id }, null, aw); res.writeHead(303, { location: back }); res.end(); return;
     }
     if (u0.pathname === '/admin/wnews' && req.method === 'POST' && isWorld(aw)) {
       let body = ''; req.on('data', d => { body += d; if (body.length > 8000) req.destroy(); });
@@ -303,7 +315,7 @@ wss.on('connection', (ws, req) => {
 
     if (m.type === 'hello') {
       if (ACCESS_CODE && clean(m.code, 32) !== ACCESS_CODE) { send(ws, { type: 'denied', reason: 'code' }); return; }
-      c.n = clean(m.n, 16) || '매니저'; c.p = clean(m.p, 24); c.c = color(m.c); c.lv = Math.max(0, Math.min(5, m.lv | 0)); c.sk = Math.max(0, Math.min(c.lv, m.sk | 0)); c.g = Math.max(0, Math.min(4, m.g | 0));
+      c.ns = Math.abs(m.ns | 0); c.n = nickOf(c.ns); c.p = ''; c.c = color(m.c); c.lv = Math.max(0, Math.min(5, m.lv | 0)); c.sk = Math.max(0, Math.min(c.lv, m.sk | 0)); c.g = Math.max(0, Math.min(4, m.g | 0));
       c.x = num(m.x, -2400, 4800); c.y = num(m.y, -1800, 3300);
       c.token = /^[a-z0-9]{8,64}$/i.test(m.token || '') ? m.token : crypto.randomBytes(12).toString('hex');
       // same person in another tab: keep only the newest
@@ -312,7 +324,7 @@ wss.on('connection', (ws, req) => {
       const rec = store.players[c.token];
       if (rec) { rec.n = c.n; rec.p = c.p; rec.c = c.c; if (!(rec.ws || []).includes(c.world)) { rec.ws = [...(rec.ws || []), c.world]; save(); boardSoon(c.world); } }
       send(ws, {
-        world: c.world, wlabel: WL[c.world], admin: c.admin, worlds: c.admin ? WORLDS : WORLDS.filter(w => acc.worlds.includes(w[0])), wnews: store.wnews[c.world] || [],
+        world: c.world, wlabel: WL[c.world], nick: c.n, chatLeft: (q => CHAT_DAY - (q && q.d === kstDay() ? q.n : 0))(store.chatQ[c.token]), admin: c.admin, worlds: c.admin ? WORLDS : WORLDS.filter(w => acc.worlds.includes(w[0])), wnews: store.wnews[c.world] || [],
         type: 'welcome', id: c.id,
         peers: [...online.values()].filter(o => o.joined && o !== c && o.world === c.world).map(peerOf),
         history: (store.chatW[c.world] || []).slice(-80), board: boardPayload(c.world), news: store.news || [], go610: store.go610 | 0, wx: WX, mystats: rec ? rec.st : null,
@@ -328,13 +340,20 @@ wss.on('connection', (ws, req) => {
       if (typeof m.e === 'string') { c.e = clean(m.e, 4); c.et = num(m.et, 0, 9e15); }
       broadcast({ type: 'peer', ...peerOf(c) }, ws, c.world);
     } else if (m.type === 'profile') {
-      c.n = clean(m.n, 16) || c.n; c.p = clean(m.p, 24); c.c = color(m.c);
+      if (m.ns != null) { c.ns = Math.abs(m.ns | 0); c.n = nickOf(c.ns); } c.p = ''; c.c = color(m.c);
       visitProfile(c);
       const rec = store.players[c.token]; if (rec) { rec.n = c.n; rec.p = c.p; rec.c = c.c; save(); boardSoon(c.world); }
       broadcast({ type: 'peer', ...peerOf(c) }, ws, c.world);
     } else if (m.type === 'chat') {
-      const pid = Number.isInteger(m.pid) ? m.pid : -1; const t = PHRASES[pid]; if (!t) return;
-      const now = Date.now(); if (now - c.lastChat < 600) return; c.lastChat = now;
+      const now = Date.now(); if (now - c.lastChat < 600) return;
+      let t;
+      if (typeof m.t === 'string') {
+        t = clean(m.t, 60).replace(BADW, '♡♡'); if (!t) return;
+        const q = store.chatQ[c.token], d = kstDay(), used = q && q.d === d ? q.n : 0;
+        if (used >= CHAT_DAY) { send(ws, { type: 'chatLeft', left: 0 }); return; }
+        store.chatQ[c.token] = { d, n: used + 1 }; send(ws, { type: 'chatLeft', left: CHAT_DAY - used - 1 });
+      } else { const pid = Number.isInteger(m.pid) ? m.pid : -1; t = PHRASES[pid]; if (!t) return; }
+      c.lastChat = now;
       const msg = { id: crypto.randomBytes(6).toString('hex'), from: c.id, t, n: c.n, p: c.p, c: c.c, x: c.x, y: c.y, ts: now };
       const CH = store.chatW[c.world] || (store.chatW[c.world] = []); CH.push(msg); if (CH.length > 300) CH.splice(0, CH.length - 300); save();
       broadcast({ type: 'chat', m: msg }, null, c.world);

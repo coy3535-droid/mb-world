@@ -205,14 +205,15 @@ button.chip:hover{border-color:rgba(255,255,255,.25)}
 </aside>
 <form id="cf" autocomplete="off">
   <button type="button" id="sheetBtn">💬<b id="badge">0</b></button>
-  <button type="button" id="phraseBtn">💬 빠른 한마디 보내기</button>
+  <button type="button" id="phraseBtn">💬 한마디 보내기</button>
 </form>
 
 <div id="join" class="modal">
   <div class="card">
     <div id="jHead"><div class="logo"><b>MB</b> WORLD</div><p>지점장님들의 쉼터에 오신 걸 환영해요.<br>잠깐 머리 식히고, 천천히 쉬어가세요 ☕</p></div>
-    <label>이름</label><input id="jn" maxlength="16" placeholder="예: 김민수 매니저">
-    <label>소속 파트너 · 센터</label><input id="jp" maxlength="24" placeholder="예: 한성모터스 반포">
+    <label>내 닉네임 · 랜덤 익명</label><div style="display:flex;gap:8px;align-items:center"><input id="jn" readonly style="flex:1"><button type="button" id="jRoll" class="btn ghost" style="width:auto;margin:0;padding:12px 14px;white-space:nowrap">🎲 바꾸기</button></div>
+    <div class="sys" style="margin:6px 0 2px;text-align:left">실명 대신 랜덤 닉네임으로 참여해요. 누가 누군지 몰라도 편하게 쉬어가세요.</div>
+    <input id="jp" type="hidden">
     <div id="codeWrap" style="display:none"><label>입장 코드</label><input id="jc" maxlength="32" placeholder="안내받은 코드"></div>
     <label>아바타 색</label><div id="sw"></div>
     <div class="err" id="jerr"></div>
@@ -220,7 +221,7 @@ button.chip:hover{border-color:rgba(255,255,255,.25)}
     <button class="btn ghost" id="jCancel" style="display:none">취소</button>
   </div>
 </div>
-<div id="phrases"><div class="ps"><h3>빠른 한마디 <button type="button" id="phClose">✕</button></h3><div id="phBody"></div></div></div>
+<div id="phrases"><div class="ps"><h3>💬 한마디 <button type="button" id="phClose">✕</button></h3><div id="phBody"></div></div></div>
 <div id="act" class="modal hide"><div class="card act-card" id="actBody"></div></div>
 <div id="invite" class="modal hide">
   <div class="card">
@@ -1012,7 +1013,7 @@ function initWS(){
     else if(m.type==='denied'){welcomed=false;if(joined){joined=false;openProfile('join');}$('#jerr').textContent=m.reason==='code'?'입장 코드가 맞지 않아요.':'입장할 수 없어요.';}
     else if(m.type==='welcome'){welcomed=true;const old=myKey;myKey=m.id;if(meAv){AV.delete(old);AV.set(myKey,meAv);meAv.key=myKey;if(!meAv.g.parent)scene.add(meAv.g);meAv.g.visible=!race.on;}
       for(const k of [...AV.keys()])if(k!==myKey)removeAvatar(k);
-      (m.peers||[]).forEach(p=>upsertPeer(p.id,p));(m.history||[]).forEach(x=>addMsg({...x,_id:x.id}));setWorld(m);if(m.board)applyBoard(m.board);if(m.news)setNews(m.news);setGo610(m.go610);if(m.wx&&m.wx.code!=null)applyWeather(m.wx);statsReady(m.mystats||null);
+      (m.peers||[]).forEach(p=>upsertPeer(p.id,p));(m.history||[]).forEach(x=>addMsg({...x,_id:x.id}));setWorld(m);if(m.chatLeft!=null)chatLeft=m.chatLeft|0;if(m.board)applyBoard(m.board);if(m.news)setNews(m.news);setGo610(m.go610);if(m.wx&&m.wx.code!=null)applyWeather(m.wx);statsReady(m.mystats||null);
       setConn(true);$('#join').classList.add('hide');push(true);}
     else if(m.type==='peer') upsertPeer(m.id,m);
     else if(m.type==='leave'){if(m.id!==myKey)removeAvatar(m.id);peopleDirty=true;}
@@ -1020,6 +1021,8 @@ function initWS(){
     else if(m.type==='board')applyBoard(m);
     else if(m.type==='news')setNews(m.items);
     else if(m.type==='wnews')setWNews(m.items);
+    else if(m.type==='chatLeft'){chatLeft=m.left|0;paintLeft();if(!chatLeft)toast('오늘 자유 한마디는 다 썼어요 · 내일 다시 10번 🙂');}
+    else if(m.type==='chatdel'){const i=msgs.findIndex(x=>x._id===m.id);if(i>=0){msgs.splice(i,1);renderLog();}}
     else if(m.type==='go610')setGo610(m.stage);
     else if(m.type==='weather')applyWeather(m.wx);
     else if(m.type==='promo')showPromo(m);
@@ -1030,7 +1033,7 @@ function initWS(){
 function applyBoard(b){board.players=(b.players||[]).map(x=>({n:clean(x.n,16),p:clean(x.p,24),c:okColor(x.c),pts:+x.pts||0,bolts:+x.bolts||0,best:+x.best||0,streak:+x.streak||0,me:x.id===myKey}));
   board.wishes=(b.wishes||[]).map(x=>({t:clean(x.t,40),n:clean(x.n,16),p:clean(x.p,24),c:okColor(x.c),d:String(x.d||''),ts:+x.ts||0}));board.totalBolts=+b.totalBolts||0;boardChanged();}
 let token='';try{token=localStorage.getItem('mbworld.token')||'';if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('mbworld.token',token);}}catch(e){token=token||Math.random().toString(36).slice(2)+Date.now().toString(36);}
-function sendHello(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'hello',g:gearN(),lv:myLv(),sk:mySkin(),n:me.n,p:me.p,c:me.c,code:accessCode,token,x:Math.round(me.x),y:Math.round(me.y)}));}
+function sendHello(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'hello',g:gearN(),lv:myLv(),sk:mySkin(),ns:mySeed,n:me.n,c:me.c,code:accessCode,token,x:Math.round(me.x),y:Math.round(me.y)}));}
 
 /* ---------- chat ---------- */
 let msgs=[],filter='all',unread=0;const msgKeys=new Set();
@@ -1060,11 +1063,20 @@ let sending=false;
 const PHRASES={"groups": [{"g": "☀️ 아침", "items": [0, 1, 2, 3]}, {"g": "🍚 점심", "items": [4, 5, 6, 7]}, {"g": "😊 미소", "items": [8, 9, 10, 11]}, {"g": "💪 응원", "items": [12, 13, 14, 15, 16, 17]}, {"g": "👋 인사", "items": [18, 19, 20, 21, 22]}, {"g": "🏔️ Go 610", "items": [23, 24, 25, 26]}], "list": ["좋은 아침이에요 ☀️", "오늘 하루도 활기차게 시작해요! 💪", "모닝 커피 한 잔 하셨어요? ☕", "상쾌한 아침, 좋은 일만 가득하세요 🌤️", "점심 맛있게 드세요 🍚", "식사는 하셨어요? 😊", "든든하게 드시고 오후도 힘내요! 🍱", "오늘 점심 메뉴는 뭐예요? 😋", "오늘도 미소 한 번 😊", "웃는 얼굴이 최고의 서비스예요 🙂", "고객도 우리도 함께 웃는 하루 되세요 😄", "미소가 예쁜 하루 보내세요 🌸", "오늘도 화이팅! 🔥", "수고 많으셨어요 👏", "덕분에 힘이 나요 💙", "함께라서 든든해요 🤝", "우리 센터 최고! 🏆", "힘든 하루였죠? 고생 많으셨어요 🌙", "안녕하세요 👋", "반가워요! 😀", "감사합니다 🙏", "좋은 하루 보내세요 🌿", "또 만나요 👋", "Hold the rope! 🪢", "See you at the summit 🚩", "One more step! 🏔️", "One Team, Go 610 💪"]};
 $('#cf').addEventListener('submit',e=>e.preventDefault());
 function recGroup(){const h=new Date(Date.now()+9*3600e3).getUTCHours();if(h>=5&&h<11)return 0;if(h>=11&&h<14)return 1;if(h>=17)return 3;return 2;}
+function paintLeft(){const e=$('#fcLeft');if(e)e.textContent=`오늘 ${chatLeft}/10번 남음`;const b=$('#fcSend');if(b)b.disabled=!chatLeft;}
+function sendFree(){const i=$('#fcIn');const t=clean(i.value,60);if(!t||!joined)return;if(!chatLeft){toast('오늘 자유 한마디는 다 썼어요 · 빠른 한마디는 계속 쓸 수 있어요');return;}
+  const now=Date.now();if(now-lastPhrase<1200){toast('조금만 천천히 보내주세요 🙂');return;}lastPhrase=now;
+  if(MODE==='ws'&&ws&&ws.readyState===1&&welcomed){ws.send(JSON.stringify({type:'chat',t}));showBubble(myKey,t);i.value='';closePhrases();}else sys('연결이 끊겨서 보내지 못했어요.');}
 function openPhrases(){if(!joined)return;const body=$('#phBody');body.textContent='';const rg=recGroup();
+  const fw=el('div');fw.style.cssText='display:flex;gap:8px;margin:8px 0 4px';const fi=document.createElement('input');fi.id='fcIn';fi.maxLength=60;fi.placeholder='자유롭게 한마디 (익명)';fi.style.cssText='flex:1;margin:0;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--txt);font:inherit;font-size:15px;outline:none';fi.enterKeyHint='send';
+  fi.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();sendFree();}e.stopPropagation();});
+  const fb=el('button','btn','보내기');fb.id='fcSend';fb.type='button';fb.style.cssText='width:auto;margin:0;padding:10px 16px';fb.onclick=sendFree;fw.append(fi,fb);body.append(fw);
+  const fl=el('div','sys');fl.id='fcLeft';fl.style.cssText='text-align:left;margin-bottom:6px';body.append(fl);paintLeft();
+  body.append(el('div','pg','⚡ 빠른 한마디 · 횟수 제한 없음'));
   const order=[rg,...PHRASES.groups.map((_,i)=>i).filter(i=>i!==rg)];
   for(const gi of order){const g=PHRASES.groups[gi];const h=el('div','pg'+(gi===rg?' rec':''),g.g+(gi===rg?' · 지금 추천':''));body.append(h);
     const ch=el('div','chips');for(const id of g.items){const b=el('button',null,PHRASES.list[id]);b.type='button';b.onclick=()=>{sendPhrase(id);closePhrases();};ch.append(b);}body.append(ch);}
-  $('#phrases').classList.add('open');}
+  $('#phrases').classList.add('open');if(!MOBILE)setTimeout(()=>{const f=$('#fcIn');if(f)f.focus();},60);}
 function closePhrases(){$('#phrases').classList.remove('open');}
 $('#phraseBtn').onclick=openPhrases;$('#phClose').onclick=closePhrases;$('#phrases').addEventListener('pointerdown',e=>{if(e.target.id==='phrases')closePhrases();});
 let lastPhrase=0;
@@ -1125,30 +1137,37 @@ const joyEnd=()=>{joy={x:0,y:0,on:false};knob.style.transform='';};joyEl.addEven
 const emoBar=$('#emotes');EMOTES.forEach((x,i)=>{const b=document.createElement('button');b.title='리액션 '+(i+1);b.textContent=x;b.onclick=()=>emote(x);emoBar.append(b);});
 function emote(x){if(!joined)return;me.e=x;me.et=Date.now();showEmote(myKey,x);if(x==='🙇'&&meAv)meAv.bowT=performance.now();push(true);}
 
+/* ---------- 랜덤 익명 닉네임 (서버와 같은 목록) ---------- */
+const NA=['포근한','느긋한','반짝이는','용감한','다정한','씩씩한','조용한','유쾌한','상냥한','멋진','슬기로운','부지런한','행복한','신나는','든든한','산뜻한','차분한','명랑한','따뜻한','재빠른','엉뚱한','수줍은','당당한','성실한','배고픈','졸린','호기심많은','낭만적인','깔끔한','꼼꼼한'];
+const NN=['수달','펭귄','고래','여우','판다','다람쥐','부엉이','돌고래','토끼','코알라','고양이','강아지','햄스터','알파카','라쿤','미어캣','거북이','기린','사슴','곰','물개','오리','참새','고슴도치','치타','라마','두더지','해달','앵무새','하마'];
+const nickOf=s=>{s=Math.abs(s|0);return NA[s%NA.length]+' '+NN[Math.floor(s/NA.length)%NN.length]+' '+(Math.floor(s/(NA.length*NN.length))%90+10);};
+const rollSeed=()=>Math.floor(Math.random()*NA.length*NN.length*90);
+let mySeed=(()=>{try{const v=parseInt(localStorage.getItem('mbworld.ns'),10);if(v>=0)return v;}catch(e){}return rollSeed();})();
+let chatLeft=10;
 /* ---------- profile modal (join + edit) ---------- */
 let pick=COLORS[Math.floor(Math.random()*COLORS.length)],pmode='join';
-try{const s=JSON.parse(localStorage.getItem('mbworld.me')||'null');if(s){$('#jn').value=s.n||'';$('#jp').value=s.p||'';if(COLORS.includes(s.c))pick=s.c;accessCode=s.code||'';$('#jc').value=accessCode;}}catch(e){}
+$('#jn').value=nickOf(mySeed);$('#jRoll').onclick=()=>{mySeed=rollSeed();$('#jn').value=nickOf(mySeed);};
+try{const s=JSON.parse(localStorage.getItem('mbworld.me')||'null');if(s){if(COLORS.includes(s.c))pick=s.c;accessCode=s.code||'';$('#jc').value=accessCode;}}catch(e){}
 const swEl=$('#sw');function paintSw(){swEl.textContent='';COLORS.forEach(c=>{const b=document.createElement('button');b.type='button';b.style.background=c;b.classList.toggle('on',c===pick);b.onclick=()=>{pick=c;paintSw();};swEl.append(b);});}paintSw();
 function openProfile(mode){pmode=mode;$('#jerr').textContent='';
-  $('#jHead').innerHTML=mode==='edit'?'<h2>✏️ 내 정보 수정</h2><p>바꾼 이름과 색은 바로 모두에게 보여요.</p>':'<div class="logo"><b>MB</b> WORLD</div><p>지점장님들의 쉼터에 오신 걸 환영해요.<br>잠깐 머리 식히고, 천천히 쉬어가세요 ☕</p>';
+  $('#jHead').innerHTML=mode==='edit'?'<h2>✏️ 내 정보 수정</h2><p>바꾼 닉네임과 색은 바로 모두에게 보여요.</p>':'<div class="logo"><b>MB</b> WORLD</div><p>지점장님들의 쉼터에 오신 걸 환영해요.<br>잠깐 머리 식히고, 천천히 쉬어가세요 ☕</p>';
   $('#enter').textContent=mode==='edit'?'저장':'입장하기';$('#jCancel').style.display=mode==='edit'?'block':'none';
   $('#codeWrap').style.display=(mode==='join'&&needCode)?'block':'none';
-  if(mode==='edit'){$('#jn').value=me.n;$('#jp').value=me.p;pick=me.c;paintSw();}
+  if(mode==='edit'){$('#jn').value=nickOf(mySeed);pick=me.c;paintSw();}
   $('#join').classList.remove('hide');setTimeout(()=>{if(!MOBILE)$('#jn').focus();},50);}
 function submitProfile(){
-  const n=clean($('#jn').value,16);if(!n){$('#jerr').textContent='이름을 입력해 주세요.';$('#jn').focus();return;}
-  me.n=n;me.p=clean($('#jp').value,24);me.c=pick;
+  me.ns=mySeed;me.n=nickOf(mySeed);me.p='';me.c=pick;try{localStorage.setItem('mbworld.ns',String(mySeed));}catch(e){}
   if(pmode==='join'&&needCode)accessCode=clean($('#jc').value,32);
   try{localStorage.setItem('mbworld.me',JSON.stringify({n:me.n,p:me.p,c:me.c,code:accessCode}));}catch(e){}
   if(!meAv){meAv=makeAvatar(myKey,true);}
   setLook(meAv,me.n,me.p,me.c);peopleDirty=true;
-  if(pmode==='edit'){$('#join').classList.add('hide');if(MODE==='ws'&&ws&&ws.readyState===1&&welcomed)ws.send(JSON.stringify({type:'profile',n:me.n,p:me.p,c:me.c}));push(true);if(stLoaded)saveSt();return;}
+  if(pmode==='edit'){$('#join').classList.add('hide');if(MODE==='ws'&&ws&&ws.readyState===1&&welcomed)ws.send(JSON.stringify({type:'profile',ns:mySeed,c:me.c}));push(true);if(stLoaded)saveSt();return;}
   if(!joined){spawn();meAv.x=me.x;meAv.y=me.y;joined=true;joinedAt=Date.now();attendance();setTimeout(startDrop,350);}
   if(MODE==='ws'){if(ws&&ws.readyState===1)sendHello();else $('#jerr').textContent='서버에 연결 중이에요. 잠시 후 자동으로 입장합니다.';}
   else{$('#join').classList.add('hide');push(true);}
   renderLog();cv.focus();}
 $('#enter').onclick=()=>{submitProfile();if(joined)bgmStart();};$('#jCancel').onclick=()=>$('#join').classList.add('hide');
-$('#jn').addEventListener('keydown',e=>{if(e.key==='Enter')$('#jp').focus();});$('#jp').addEventListener('keydown',e=>{if(e.key==='Enter')submitProfile();});$('#jc').addEventListener('keydown',e=>{if(e.key==='Enter')submitProfile();});
+$('#jn').addEventListener('keydown',e=>{if(e.key==='Enter')submitProfile();});$('#jc').addEventListener('keydown',e=>{if(e.key==='Enter')submitProfile();});
 /* ---------- BGM: time + Seoul weather ---------- */
 const BGM_SRC={morning:'bgm_morning.mp3',sunny:'bgm_sunny.mp3',rainy:'bgm_rainy.mp3',evening:'bgm.mp3',hall:'hall.mp3'};
 const BGM_NAME={morning:'☕ Morning Brew at MB World',sunny:'🌤️ Sunny at MB World',rainy:'🌧️ Rainy at MB World',evening:'🌙 Wave – Jazz Pop Flight',hall:'🧘 MB 홀'};
