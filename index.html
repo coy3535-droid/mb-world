@@ -1302,13 +1302,22 @@ function openNews(){$('#act').classList.remove('hide');actOpen={id:'news'};const
 /* ---------- 충돌 이펙트 (GTA 느낌: 파편 · 굉음 · 화면 흔들림) ---------- */
 const shake={t:0,a:0},DEB=[];let debGeo=null,lastImpact=0,noiseBuf=null;
 function sfxCtx(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();if(!noiseBuf){const c=AC;noiseBuf=c.createBuffer(1,c.sampleRate,c.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}return AC;}catch(e){return null;}}
-function nBurst(c,t,{f=1200,type='lowpass',q=.7,dur=.4,vol=.5,f2=null}={}){const s=c.createBufferSource();s.buffer=noiseBuf;const fl=c.createBiquadFilter();fl.type=type;fl.Q.value=q;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+dur);const g=c.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(fl).connect(g).connect(c.destination);s.start(t,Math.random()*.5,dur+.05);}
-function thump(c,t,{f=120,f2=36,dur=.45,vol=.9,type='sine'}={}){const o=c.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+dur);const g=c.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(c.destination);o.start(t);o.stop(t+dur+.05);}
-function crashSound(p,kind){const c=sfxCtx();if(!c)return;const t=c.currentTime+.005;
-  thump(c,t,{f:130,f2:34,dur:.5,vol:.7+p*.5});thump(c,t,{f:70,f2:30,dur:.6,vol:.5+p*.4,type:'triangle'});
-  nBurst(c,t,{f:4200,f2:180,dur:.55+p*.3,vol:.5+p*.45});nBurst(c,t,{f:900,type:'bandpass',q:1.4,dur:.25,vol:.5});
-  if(kind==='tree'){for(let i=0;i<4;i++)nBurst(c,t+.02+i*.045+Math.random()*.03,{f:1400+Math.random()*900,type:'bandpass',q:4,dur:.06,vol:.45});thump(c,t+.05,{f:240,f2:90,dur:.12,vol:.35,type:'square'});}
-  else{for(let i=0;i<7;i++)nBurst(c,t+.04+Math.random()*.4,{f:5000+Math.random()*3000,type:'highpass',q:2,dur:.05+Math.random()*.08,vol:.25+Math.random()*.2});}}
+function nBurst(c,t,{f=1200,type='lowpass',q=.7,dur=.4,vol=.5,f2=null,out=null}={}){const s=c.createBufferSource();s.buffer=noiseBuf;const fl=c.createBiquadFilter();fl.type=type;fl.Q.value=q;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+dur);const g=c.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(fl).connect(g).connect(out||c.destination);s.start(t,Math.random()*.5,dur+.05);}
+function thump(c,t,{f=120,f2=36,dur=.45,vol=.9,type='sine',out=null}={}){const o=c.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+dur);const g=c.createGain();g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);o.connect(g).connect(out||c.destination);o.start(t);o.stop(t+dur+.05);}
+function crashBus(c){if(!crashBus.n||crashBus.c!==c){const sh=c.createWaveShaper(),N=2048,cv=new Float32Array(N);for(let i=0;i<N;i++){const x=i*2/N-1;cv[i]=Math.tanh(x*2.6);}sh.curve=cv;sh.oversample='2x';
+    const comp=c.createDynamicsCompressor();comp.threshold.value=-20;comp.knee.value=4;comp.ratio.value=10;comp.attack.value=.0008;comp.release.value=.14;const g=c.createGain();g.gain.value=1.25;sh.connect(comp).connect(g).connect(c.destination);crashBus.n=sh;crashBus.c=c;}return crashBus.n;}
+function crashSound(p,kind){const c=sfxCtx();if(!c)return;const t=c.currentTime+.004,o=crashBus(c),k=.6+p*.4;
+  // 1) 첫 순간 '쾅' — 날카로운 어택 + 킥드럼식 저음 펀치
+  nBurst(c,t,{f:2500,type:'highpass',dur:.012,vol:1.2*k,out:o});
+  thump(c,t,{f:190,f2:44,dur:.16,vol:1.4*k,out:o});thump(c,t,{f:95,f2:32,dur:.55,vol:.9*k,type:'triangle',out:o});
+  // 2) 차체가 우그러지는 묵직한 크런치
+  nBurst(c,t,{f:420,type:'bandpass',q:.8,dur:.26,vol:1.3*k,out:o});nBurst(c,t+.005,{f:7000,f2:260,dur:.6+p*.3,vol:.85*k,out:o});
+  // 3) 철판 울림
+  for(const [fq,v] of [[180,.5],[530,.32],[1370,.18]]){const os=c.createOscillator();os.type='sawtooth';os.frequency.setValueAtTime(fq*(1+Math.random()*.05),t);os.frequency.exponentialRampToValueAtTime(fq*.82,t+.5);const g=c.createGain();g.gain.setValueAtTime(v*k,t);g.gain.exponentialRampToValueAtTime(.001,t+.45);const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2400;os.connect(lp).connect(g).connect(o);os.start(t);os.stop(t+.5);}
+  // 4) 파편이 와르르 떨어지는 소리
+  for(let i=0;i<9;i++)nBurst(c,t+.08+i*.035+Math.random()*.05,{f:900+Math.random()*2200,type:'bandpass',q:3,dur:.04+Math.random()*.05,vol:(.35+Math.random()*.3)*k,out:o});
+  if(kind==='tree'){thump(c,t+.01,{f:300,f2:120,dur:.09,vol:.8*k,type:'square',out:o});for(let i=0;i<5;i++)nBurst(c,t+.015+i*.04+Math.random()*.03,{f:1500+Math.random()*1200,type:'bandpass',q:5,dur:.05,vol:.6*k,out:o});thump(c,t+.35,{f:110,f2:40,dur:.4,vol:.8*k,out:o});}
+  else{for(let i=0;i<10;i++)nBurst(c,t+.03+Math.random()*.45,{f:5200+Math.random()*3500,type:'highpass',q:2,dur:.04+Math.random()*.08,vol:(.3+Math.random()*.3)*k,out:o});}}
 const DEB_COL={tree:['#6b4a2b','#7a5a3c','#3f7a3a','#4f9147','#64a956'],bld:['#d9d2c5','#9aa3ad','#bfe3ff','#7a5a43','#e8e4dc','#c94b3b']};
 function crashFx(x,y,p,kind){debGeo=debGeo||new THREE.BoxGeometry(.24,.24,.24);const cols=DEB_COL[kind]||DEB_COL.bld,n=Math.round(10+p*26),fy=floorY(x,y);
   for(let i=0;i<n;i++){const m=new THREE.Mesh(debGeo,M(cols[i%cols.length]));const sc=.5+Math.random()*1.6;m.scale.set(sc,sc*(.4+Math.random()),sc);m.position.set(U(x)+(Math.random()-.5)*.8,fy+.4+Math.random()*1.2,U(y)+(Math.random()-.5)*.8);m.castShadow=false;scene.add(m);
