@@ -1013,9 +1013,9 @@ function initWS(){
     else if(m.type==='denied'){welcomed=false;if(joined){joined=false;openProfile('join');}$('#jerr').textContent=m.reason==='code'?'입장 코드가 맞지 않아요.':'입장할 수 없어요.';}
     else if(m.type==='welcome'){welcomed=true;const old=myKey;myKey=m.id;if(meAv){AV.delete(old);AV.set(myKey,meAv);meAv.key=myKey;if(!meAv.g.parent)scene.add(meAv.g);meAv.g.visible=!race.on;}
       for(const k of [...AV.keys()])if(k!==myKey)removeAvatar(k);
-      (m.peers||[]).forEach(p=>upsertPeer(p.id,p));(m.history||[]).forEach(x=>addMsg({...x,_id:x.id}));setWorld(m);if(m.chatLeft!=null)chatLeft=m.chatLeft|0;if(m.board)applyBoard(m.board);if(m.news)setNews(m.news);setGo610(m.go610);if(m.wx&&m.wx.code!=null)applyWeather(m.wx);statsReady(m.mystats||null);
+      (m.peers||[]).forEach(p=>upsertPeer(p.id,p));(m.history||[]).forEach(x=>addMsg({...x,_id:x.id}));welcomeAt=Date.now();setWorld(m);if(m.chatLeft!=null)chatLeft=m.chatLeft|0;if(m.board)applyBoard(m.board);if(m.news)setNews(m.news);setGo610(m.go610);if(m.wx&&m.wx.code!=null)applyWeather(m.wx);statsReady(m.mystats||null);
       setConn(true);$('#join').classList.add('hide');push(true);}
-    else if(m.type==='peer') upsertPeer(m.id,m);
+    else if(m.type==='peer'){if(m.id!==myKey&&m.n&&!AV.has(m.id))announceJoin(m.n);upsertPeer(m.id,m);}
     else if(m.type==='leave'){if(m.id!==myKey)removeAvatar(m.id);peopleDirty=true;}
     else if(m.type==='chat'&&m.m) addMsg({...m.m,_id:m.m.id});
     else if(m.type==='board')applyBoard(m);
@@ -1055,6 +1055,9 @@ function renderLog(){
     meta.textContent=[m.p,z?z.name:'산책로',new Date(m.ts).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})].filter(Boolean).join(' · ');
     w.append(meta);const b=document.createElement('div');b.className='body';b.textContent=m.t;d.append(w,b);log.append(d);}
   if(atBottom||list.length<6)log.scrollTop=log.scrollHeight;}
+const joinSeen=new Map();let welcomeAt=0;
+function announceJoin(n){const now=Date.now();if(!joined||now-welcomeAt<3000)return;n=String(n).slice(0,24);if(now-(joinSeen.get(n)||0)<10*60e3)return;joinSeen.set(n,now);
+  toast('👋 '+n+'님이 들어왔어요');sys('👋 '+n+'님이 입장했어요');}
 function sys(t){const s=document.createElement('div');s.className='sys';s.textContent=t;$('#log').append(s);}
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));filter=b.dataset.f;renderLog();});
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x===b));for(const p of ['chat','people','board'])$('#p-'+p).classList.toggle('hide',b.dataset.p!==p);if(b.dataset.p==='board')renderBoard();});
@@ -1171,27 +1174,38 @@ $('#jn').addEventListener('keydown',e=>{if(e.key==='Enter')submitProfile();});$(
 /* ---------- BGM: time + Seoul weather ---------- */
 const BGM_SRC={morning:'bgm_morning.mp3',sunny:'bgm_sunny.mp3',rainy:'bgm_rainy.mp3',evening:'bgm.mp3',hall:'hall.mp3'};
 const BGM_NAME={morning:'☕ Morning Brew at MB World',sunny:'🌤️ Sunny at MB World',rainy:'🌧️ Rainy at MB World',evening:'🌙 Wave – Jazz Pop Flight',hall:'🧘 MB 홀'};
-const BGA={};function bga(k){if(!BGA[k]){const a=new Audio(BGM_SRC[k]);a.loop=true;a.preload='auto';a.crossOrigin='anonymous';BGA[k]={a,g:null,v:0};}return BGA[k];}
+const BGA={};let bgmInHall=false;
+// 곡 전체를 먼저 받아서 메모리에서 재생 → 네트워크가 잠깐 흔들려도 끊기지 않음
+function bga(k){if(!BGA[k]){const a=new Audio();a.loop=true;a.preload='auto';const t=BGA[k]={a,g:null,v:0,ready:false,want:false,tries:0};
+    const load=()=>fetch(BGM_SRC[k],{cache:'force-cache'}).then(r=>{if(!r.ok)throw 0;return r.blob();}).then(b=>{a.src=URL.createObjectURL(b);t.ready=true;if(t.want)bgmPlay(k);})
+      .catch(()=>{if(++t.tries<4)setTimeout(load,3000*t.tries);else{a.src=BGM_SRC[k];t.ready=true;if(t.want)bgmPlay(k);}});
+    load();}return BGA[k];}
 function pickOut(){const h=new Date(Date.now()+9*3600e3).getUTCHours(),wk=(()=>{try{return WX?wxKind(WX.code):'clear';}catch(e){return 'clear';}})();
   if(wk==='rain'||wk==='storm'||wk==='fog')return 'rainy';if(h>=5&&h<11)return 'morning';if(h>=11&&h<18)return (wk==='snow'||wk==='cloudy')?'morning':'sunny';return 'evening';}
-let outKey=pickOut();bga(outKey);bga('hall');
+let outKey=pickOut();bga(outKey);setTimeout(()=>bga('hall'),8000);
 let bgmOn=true;try{bgmOn=localStorage.getItem('mbworld.bgm')!=='off';}catch(e){}
-let bgmTarget=.32,bgmMaster=1,bgmMasterGoal=1,bgmWA=true;
+// iOS는 audio.volume을 무시해서 볼륨 조절에만 WebAudio를 쓰고, 나머지 기기는 오디오 엘리먼트 볼륨으로 직접 재생 (끊김 방지)
+const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let bgmTarget=.32,bgmMaster=1,bgmMasterGoal=1,bgmWA=IOS,bgmAcc=0;
 function bgmPaint(){$('#bgmBtn').textContent=bgmOn?'🔊':'🔇';$('#bgmBtn').title=bgmOn?'지금 재생: '+BGM_NAME[outKey]:'배경음악 꺼짐';}
 function bgmGraph(){if(!bgmWA)return false;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();
     for(const k in BGA){const t=BGA[k];if(!t.g){const src=AC.createMediaElementSource(t.a),g=AC.createGain();g.gain.value=0;src.connect(g).connect(AC.destination);t.g=g;}}return true;}catch(e){bgmWA=false;return false;}}
-function bgmPlay(k){const t=bga(k);bgmGraph();const pr=t.a.play();if(pr&&pr.catch)pr.catch(()=>{});}
-function bgmStart(){if(!bgmOn)return;bgmGraph();try{if(AC&&AC.state==='suspended')AC.resume();}catch(e){}bgmPlay(outKey);bgmPlay('hall');bgmMasterGoal=1;}
-function bgmStop(){bgmMasterGoal=0;setTimeout(()=>{if(bgmMasterGoal===0)for(const k in BGA)BGA[k].a.pause();},700);}
+function bgmPlay(k){const t=bga(k);t.want=true;if(!t.ready)return;bgmGraph();if(!t.a.paused)return;const pr=t.a.play();if(pr&&pr.catch)pr.catch(()=>{});}
+const bgmActive=()=>bgmInHall?'hall':outKey;
+function bgmStart(){if(!bgmOn)return;bgmGraph();try{if(AC&&AC.state!=='running')AC.resume();}catch(e){}bgmPlay(bgmActive());bgmMasterGoal=1;}
+function bgmStop(){bgmMasterGoal=0;for(const k in BGA)BGA[k].want=false;setTimeout(()=>{if(bgmMasterGoal===0)for(const k in BGA)BGA[k].a.pause();},700);}
 function bgmCheck(announce){const k=pickOut();if(k===outKey)return;outKey=k;bgmPaint();if(joined&&bgmOn){bgmPlay(k);if(announce)toast('🎵 지금 흐르는 곡: '+BGM_NAME[k]);}}
-function bgmTick(dt,inHall){dt=Math.max(0,dt);const kk=Math.min(1,dt*.9);bgmMaster+=(bgmMasterGoal-bgmMaster)*Math.min(1,dt*3);if(!isFinite(bgmMaster))bgmMaster=1;
+function bgmTick(dt,inHall){if(inHall!==bgmInHall){bgmInHall=inHall;if(joined&&bgmOn)bgmPlay(bgmActive());}dt=Math.max(0,dt);const kk=Math.min(1,dt*.9);bgmMaster+=(bgmMasterGoal-bgmMaster)*Math.min(1,dt*3);if(!isFinite(bgmMaster))bgmMaster=1;
   const raceDuck=bgmTarget<.2;const vOut=(inHall?0:bgmTarget)*bgmMaster,vHall=(inHall?(raceDuck?.08:.42):0)*bgmMaster;
+  bgmAcc+=dt;const upd=bgmAcc>=.1;if(upd)bgmAcc=0;
   for(const k in BGA){const t=BGA[k],tg=k==='hall'?vHall:(k===outKey?vOut:0);t.v+=(tg-t.v)*kk;
-    if(t.g){t.g.gain.setTargetAtTime(tg,AC.currentTime,1.2);}else{try{t.a.volume=Math.max(0,Math.min(1,t.v));}catch(e){}}
-    if(k!=='hall'&&k!==outKey&&t.v<.005&&!t.a.paused)t.a.pause();}}
+    if(upd||(tg===0&&t.v<.005)){const v=Math.max(0,Math.min(1,tg===0&&t.v<.005?0:t.v));if(Math.abs((t.gv==null?-1:t.gv)-v)>.002){t.gv=v;if(t.g){try{t.g.gain.cancelScheduledValues(0);t.g.gain.value=v;}catch(e){}}else{try{t.a.volume=v;}catch(e){}}}}
+    if(tg===0&&t.v<.005){t.want=false;if(!t.a.paused)t.a.pause();}}}
+// 워치독: 들려야 할 곡이 멈춰 있으면 다시 재생
+setInterval(()=>{if(!joined||!bgmOn||document.hidden)return;try{if(AC&&AC.state!=='running')AC.resume();}catch(e){}const t=BGA[bgmActive()];if(!t||(t.ready&&t.a.paused))bgmPlay(bgmActive());},2500);
 $('#bgmBtn').onclick=()=>{bgmOn=!bgmOn;try{localStorage.setItem('mbworld.bgm',bgmOn?'on':'off');}catch(e){}bgmPaint();if(bgmOn)bgmStart();else bgmStop();toast(bgmOn?'🎵 '+BGM_NAME[outKey]:'🔇 배경음악 꺼짐');};
 bgmPaint();setInterval(()=>bgmCheck(true),30000);
-['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{if(joined&&bgmOn&&bga(outKey).a.paused)bgmStart();},{passive:true}));
+['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>{if(joined&&bgmOn&&(bga(bgmActive()).a.paused||(AC&&AC.state!=='running')))bgmStart();},{passive:true}));
 document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const k in BGA)BGA[k].a.pause();}else if(joined&&bgmOn){bgmStart();}});
 $('#camBtn').onclick=()=>{camMode=camMode==='third'?'top':'third';zoomF=camMode==='third'?1.25:(MOBILE?1.45:1.4);try{localStorage.setItem('mbworld.cam',camMode);}catch(e){}toast(camMode==='third'?'🎥 가까이 보기':'🗺️ 위에서 보기');};
 const DESTS=[['🏛️ MB 홀',1200,520],['⛲ MB 광장',1200,890],['📢 스크린 광장',1600,-130],['📌 우리 월드 전광판',1000,-250],['🚗 드라이브 스테이션',2170,680],['🚘 쇼룸',440,600],['🔧 MB 서비스센터',440,1000],['☕ MB 카페',1950,1000],['🏎️ 테스트 트랙',1200,1080],['🔥 숲속 캠프파이어',-1200,840],['⛰️ 산마루 정자',1200,-440],['🏘️ 햇살 주택가',2700,750],['🛝 동네 공원',3950,1060],['🌉 북쪽 강다리',1235,-1000],['🏁 그랑프리 출발선',GP.x,GP.y-ROAD_HW-110],...TOWERS.map(t=>['🗼 '+t.name,t.cx+t.S+t.W/2,t.cy-t.S+t.L+45]),['🌼 풍차 언덕',2500,2770]];
@@ -1547,7 +1561,8 @@ const engine={on:false,n:null,
     const nb=c.createBuffer(1,c.sampleRate*2,c.sampleRate),d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
     const ns=c.createBufferSource();ns.buffer=nb;ns.loop=true;const nf=c.createBiquadFilter();nf.type='bandpass';nf.frequency.value=160;nf.Q.value=.9;const ng=c.createGain();ng.gain.value=.08;ns.connect(nf).connect(ng).connect(lp);ns.start();
     this.n={c,master,lp,o1,o2,o3,lfo,ns,nf,ng,nb};this.on=true;master.gain.setTargetAtTime(.35,c.currentTime,.25);},
-  update(rpm,thr){if(!this.on||!this.n)return;const n=this.n,t=n.c.currentTime,f=rpm/60*4;
+  update(rpm,thr){if(!this.on||!this.n)return;const n=this.n,t=n.c.currentTime,f=rpm/60*4;const now=performance.now();if(now-(this.lu||0)<50)return;this.lu=now;
+    for(const p of [n.o1.frequency,n.o2.frequency,n.o3.frequency,n.lfo.frequency,n.lp.frequency,n.nf.frequency,n.ng.gain,n.master.gain])try{p.cancelScheduledValues(t);}catch(e){}
     n.o1.frequency.setTargetAtTime(f,t,.025);n.o2.frequency.setTargetAtTime(f/2,t,.025);n.o3.frequency.setTargetAtTime(f*1.503,t,.025);n.lfo.frequency.setTargetAtTime(Math.max(4,f/4),t,.04);
     n.lp.frequency.setTargetAtTime(420+rpm*.36+thr*1100,t,.05);n.nf.frequency.setTargetAtTime(110+rpm*.035,t,.05);n.ng.gain.setTargetAtTime(.05+thr*.16,t,.05);
     n.master.gain.setTargetAtTime(.2+thr*.3,t,.06);},
