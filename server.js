@@ -62,8 +62,8 @@ function normStats(s) {
   const d = s.day && typeof s.day === 'object' ? s.day : {};
   return {
     pts: num(s.pts, 0, 1e9), bolts: num(s.bolts, 0, 1e9), set: num(s.set, 0, 107), best: num(s.best, 0, 36e5), race: num(s.race, 0, 36e5), gp: num(s.gp, 0, 36e5),
-    g610: num(s.g610, 0, 15), streak: num(s.streak, 0, 9999), last: clean(s.last, 10), days: num(s.days, 0, 99999),
-    day: { d: clean(d.d, 10), polish: num(d.polish, 0, 99), coffee: num(d.coffee, 0, 99), laps: num(d.laps, 0, 999), quiz: num(d.quiz, 0, 1), wish: num(d.wish, 0, 1), zen: num(d.zen, 0, 1), tr: num(d.tr, 0, 1023), ring: num(d.ring, 0, 99), bolt: num(d.bolt, 0, 999) },
+    g610: num(s.g610, 0, 15), smash: num(s.smash, 0, 9999), streak: num(s.streak, 0, 9999), last: clean(s.last, 10), days: num(s.days, 0, 99999),
+    day: { d: clean(d.d, 10), polish: num(d.polish, 0, 99), coffee: num(d.coffee, 0, 99), laps: num(d.laps, 0, 999), quiz: num(d.quiz, 0, 1), wish: num(d.wish, 0, 1), zen: num(d.zen, 0, 1), tr: num(d.tr, 0, 1023), ring: num(d.ring, 0, 99), bolt: num(d.bolt, 0, 999), smash: num(d.smash, 0, 99) },
   };
 }
 
@@ -107,20 +107,40 @@ const EXPIRED = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><met
 let QR = null; try { QR = require('qrcode'); } catch (e) {}
 function fmtHM(ts) { return new Date(ts + 9 * 3600e3).toISOString().slice(11, 16); }
 function fmtDur(ms) { const m = Math.round(ms / 60000); return m < 1 ? '1분 미만' : m < 60 ? m + '분' : Math.floor(m / 60) + '시간 ' + (m % 60) + '분'; }
-function visitBox(logDay) {
+function visitBox(logDay, vw) {
+  const K = encodeURIComponent(ADMIN_KEY), vq = vw ? '&vw=' + vw : '';
   const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const V = (store.visits || {})[logDay] || {}, now = Date.now(), live = new Map([...online.values()].filter(o => o.joined && o.joinAt).map(o => [o.token, o]));
-  const rows = Object.entries(V).map(([tk, r]) => { const o = live.get(tk); return { ...r, on: !!o, ms: r.ms + (o && logDay === kstDay() ? now - o.joinAt : 0) }; }).sort((a, b) => b.last - a.last);
+  const rows = Object.entries(V).filter(([, r]) => !vw || (r.w || []).includes(vw)).map(([tk, r]) => { const o = live.get(tk); return { ...r, on: !!o, ms: r.ms + (o && logDay === kstDay() ? now - o.joinAt : 0) }; }).sort((a, b) => b.last - a.last);
   const days = Object.keys(store.visits || {}).sort().reverse().slice(0, 7);
-  const tabs = days.map(d => `<a href="/admin?key=${encodeURIComponent(ADMIN_KEY)}&day=${d}#log" style="padding:6px 10px;border-radius:999px;border:1px solid #2a2d35;color:${d === logDay ? '#001018' : '#cfd3da'};background:${d === logDay ? '#00adef' : 'transparent'};text-decoration:none;font-size:12px">${d.slice(5).replace('-', '/')} · ${Object.keys(store.visits[d]).length}명</a>`).join('');
+  const tabs = days.map(d => `<a href="/admin?key=${K}&day=${d}${vq}#log" style="padding:6px 10px;border-radius:999px;border:1px solid #2a2d35;color:${d === logDay ? '#001018' : '#cfd3da'};background:${d === logDay ? '#00adef' : 'transparent'};text-decoration:none;font-size:12px">${d.slice(5).replace('-', '/')} · ${Object.values(store.visits[d]).filter(r => !vw || (r.w || []).includes(vw)).length}명</a>`).join('');
+  const wtabs = [['', '전체'], ...WORLDS.filter(w => w[0] !== 'all'), ['all', '전체 월드만']].map(([w, l]) => `<a href="/admin?key=${K}&day=${logDay}${w ? '&vw=' + w : ''}#log" style="padding:5px 9px;border-radius:999px;border:1px solid #2a2d35;color:${(vw || '') === w ? '#001018' : '#cfd3da'};background:${(vw || '') === w ? '#3ddc84' : 'transparent'};text-decoration:none;font-size:12px">${l}</a>`).join('');
   const total = rows.reduce((a, r) => a + r.cnt, 0);
   const tr = rows.map(r => `<tr><td>${r.on ? '🟢 ' : ''}<b>${esc(r.n)}</b>${r.p ? `<br><span>${esc(r.p)}</span>` : ''}</td><td>${(r.w || []).map(w => WL[w] || w).join(', ')}</td><td>${fmtHM(r.first)}</td><td>${r.on ? '접속 중' : fmtHM(r.last)}</td><td>${r.cnt}회</td><td>${fmtDur(r.ms)}</td></tr>`).join('');
-  return `<div class="box" id="log"><div class="l">📋 접속자 로그 · ${logDay}${logDay === kstDay() ? ' (오늘)' : ''}</div>
+  return `<div class="box" id="log"><div class="l">📋 접속자 로그 · ${vw ? WL[vw] + ' · ' : ''}${logDay}${logDay === kstDay() ? ' (오늘)' : ''}</div>
+<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">${wtabs}</div>
+<a href="/admin/chatlog?key=${K}&w=${vw || 'all'}" style="display:block;margin-bottom:10px;color:#00adef;font-size:13px">💬 ${vw ? WL[vw] : '전체'} 한마디 로그 보기 →</a>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs}</div>
 <div style="font-size:13px;margin-bottom:8px">방문 <b>${rows.length}명</b> · 접속 <b>${total}회</b> · 지금 접속 중 <b>${rows.filter(r => r.on).length}명</b></div>
 ${rows.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.5"><thead><tr style="color:#9aa0aa;text-align:left"><th style="padding:6px 4px">이름 · 소속</th><th>월드</th><th>첫 접속</th><th>마지막</th><th>횟수</th><th>머문 시간</th></tr></thead><tbody>${tr}</tbody></table></div>` : '<div class="s">아직 기록이 없어요.</div>'}
-<a href="/admin/visits.csv?key=${encodeURIComponent(ADMIN_KEY)}&day=${logDay}" style="display:block;text-align:center;margin-top:10px;color:#00adef;font-size:13px">⬇️ CSV로 받기</a>
+<a href="/admin/visits.csv?key=${K}&day=${logDay}${vq}" style="display:block;text-align:center;margin-top:10px;color:#00adef;font-size:13px">⬇️ CSV로 받기</a>
 <div class="s">시간은 한국 시간 기준이에요. 서버를 새로 배포하면 그 전 기록은 지워져요 (무료 서버 특성).</div></div>`;
+}
+function chatLogPage(w) {
+  const K = encodeURIComponent(ADMIN_KEY), esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const L = ((store.chatW || {})[w] || []).slice().reverse();
+  const tabs = WORLDS.map(([id, l]) => `<a href="/admin/chatlog?key=${K}&w=${id}" style="padding:5px 9px;border-radius:999px;border:1px solid #2a2d35;color:${id === w ? '#001018' : '#cfd3da'};background:${id === w ? '#00adef' : 'transparent'};text-decoration:none;font-size:12px">${l} ${((store.chatW || {})[id] || []).length}</a>`).join('');
+  let lastDay = '', rows = '';
+  for (const x of L) {
+    const d = new Date(x.ts + 9 * 3600e3).toISOString(), day = d.slice(0, 10);
+    if (day !== lastDay) { rows += `<div style="margin:16px 0 6px;color:#9aa0aa;font-size:12px">${day}</div>`; lastDay = day; }
+    rows += `<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid #23262d"><div style="flex:1;font-size:14px;line-height:1.5"><span style="color:#9aa0aa;font-size:12px">${d.slice(11, 16)}</span> <b>${esc(x.n)}</b><br>${esc(x.t)}</div><form method="post" action="/admin/chatdel?key=${K}&w=${w}&id=${esc(x.id)}&from=log"><button type="submit" style="background:none;border:1px solid #2a2d35;color:#ff8a8a;border-radius:10px;padding:6px 10px">삭제</button></form></div>`;
+  }
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>한마디 로그 · ${esc(WL[w])}</title></head>
+<body style="margin:0;background:#0e0f12;color:#e8eaed;font-family:-apple-system,'Noto Sans KR',sans-serif;padding:18px;max-width:640px;margin:0 auto">
+<a href="/admin?key=${K}&vw=${w}#log" style="color:#00adef;font-size:13px;text-decoration:none">← 관리자 페이지</a>
+<h2 style="margin:12px 0 6px">💬 ${esc(WL[w])} 한마디 로그</h2><div style="color:#9aa0aa;font-size:12.5px;margin-bottom:10px">최근 300개까지 보관 · 한국 시간 · 익명 닉네임 기준 · 배포하면 기록이 지워져요</div>
+<div style="display:flex;gap:5px;flex-wrap:wrap">${tabs}</div>${rows || '<div style="color:#9aa0aa;margin-top:20px">아직 한마디가 없어요.</div>'}</body></html>`;
 }
 async function adminPage(req) {
   const logDay = (new URL(req.url, 'http://x').searchParams.get('day') || '').match(/^\d{4}-\d{2}-\d{2}$/) ? new URL(req.url, 'http://x').searchParams.get('day') : kstDay();
@@ -141,6 +161,7 @@ async function adminPage(req) {
 <div class="row"><button type="button" class="g" data-share="M_${w}">📤 한국어 문구</button><button type="button" class="g" data-share="E_${w}">📤 English</button></div>
 <textarea id="M_${w}" rows="6" readonly>${esc(msgOf(w, link))}</textarea><textarea id="E_${w}" rows="4" readonly style="margin-top:6px">${esc(msgEnOf(w, link))}</textarea>
 ${qr ? `<div class="qr">${qr}</div>` : ''}
+<div class="row"><a class="btn g" href="/admin?key=${K}&vw=${w}#log">📋 ${esc(label)} 접속자 로그</a><a class="btn g" href="/admin/chatlog?key=${K}&w=${w}">💬 한마디 전체 로그</a></div>
 <div class="l" style="margin-top:14px">💬 최근 한마디 (익명 · 부적절하면 삭제)</div>
 ${((store.chatW || {})[w] || []).slice(-15).reverse().map(x => `<div class="it"><div><b>${esc(x.n)}</b> <span>${new Date(x.ts + 9 * 3600e3).toISOString().slice(5, 16).replace('T', ' ')}</span><br>${esc(x.t)}</div><form method="post" action="/admin/chatdel?key=${K}&w=${w}&id=${esc(x.id)}"><button class="g" type="submit" style="width:auto;padding:6px 10px;margin:0">삭제</button></form></div>`).join('') || '<div class="s" style="margin-top:0">아직 없어요.</div>'}
 <div class="l" style="margin-top:14px">📌 ${esc(label)} 월드 전광판 (이 월드에만 보여요 · 최대 6개)</div>
@@ -162,7 +183,7 @@ details{border-top:1px solid #2a2d35;padding:10px 0}details:first-of-type{border
 <div class="box"><div class="l">🌐 13개 월드 · 고정 초대 링크 (한 번 받으면 계속 입장) · 지금 전체 ${n}명</div>
 <div class="s" style="margin-top:0">월드를 누르면 링크·공유 문구·QR·월드 전용 전광판이 열려요. 관리자는 🚪 입장으로 모든 월드에 들어갈 수 있어요.</div>
 ${worldRows}</div>
-${visitBox(logDay)}
+${visitBox(logDay, isWorld((new URL(req.url, 'http://x').searchParams.get('vw') || '').toLowerCase()) ? new URL(req.url, 'http://x').searchParams.get('vw').toLowerCase() : '')}
 <div class="box" id="go610"><div class="l">🏔️ Go 610 캠페인 (전광판 첫 화면 · 확인하면 +10P와 등반 장비)</div>
 <div class="s" style="margin-top:0">지금 단계: <b>${['꺼짐','CAMP 1','CAMP 2','CAMP 3','SUMMIT'][store.go610 | 0]}</b></div>
 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${['꺼짐','CAMP 1','CAMP 2','CAMP 3','SUMMIT'].map((t, i) => `<form method="post" action="/admin/go610?key=${encodeURIComponent(ADMIN_KEY)}" style="flex:1"><input type="hidden" name="stage" value="${i}"><button type="submit" class="${(store.go610 | 0) === i ? '' : 'g'}" style="margin:0;padding:9px 4px;font-size:12px">${t}</button></form>`).join('')}</div>
@@ -186,13 +207,13 @@ const server = http.createServer((req, res) => {
   if (req.url === '/healthz') { res.end('ok'); return; }
   const u0 = new URL(req.url, 'http://x');
   if (u0.pathname === '/weather') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(WX || {})); return; }
-  if (u0.pathname === '/admin' || u0.pathname === '/admin/rotate' || u0.pathname === '/admin/news' || u0.pathname === '/admin/go610' || u0.pathname === '/admin/wnews' || u0.pathname === '/admin/chatdel' || u0.pathname === '/admin/visits.csv') {
+  if (u0.pathname === '/admin' || u0.pathname === '/admin/rotate' || u0.pathname === '/admin/news' || u0.pathname === '/admin/go610' || u0.pathname === '/admin/wnews' || u0.pathname === '/admin/chatdel' || u0.pathname === '/admin/chatlog' || u0.pathname === '/admin/visits.csv') {
     if (!ADMIN_KEY || !LINK_SECRET || !safeEq(u0.searchParams.get('key') || '', ADMIN_KEY)) { res.writeHead(404); res.end('not found'); return; }
     if (u0.pathname === '/admin/visits.csv') {
-      const d = (u0.searchParams.get('day') || '').match(/^\d{4}-\d{2}-\d{2}$/) ? u0.searchParams.get('day') : kstDay(), V = (store.visits || {})[d] || {};
+      const d = (u0.searchParams.get('day') || '').match(/^\d{4}-\d{2}-\d{2}$/) ? u0.searchParams.get('day') : kstDay(), V = (store.visits || {})[d] || {}, vw = (u0.searchParams.get('vw') || '').toLowerCase();
       const q = t => '"' + String(t).replace(/"/g, '""') + '"';
-      const lines = ['이름,소속,월드,첫 접속,마지막,횟수,머문 시간(분)'].concat(Object.values(V).sort((a, b) => a.first - b.first).map(r => [q(r.n), q(r.p || ''), q((r.w || []).map(w => WL[w] || w).join(' ')), fmtHM(r.first), fmtHM(r.last), r.cnt, Math.round(r.ms / 60000)].join(',')));
-      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="mbworld-visits-${d}.csv"` }); res.end('﻿' + lines.join('\n')); return;
+      const lines = ['이름,소속,월드,첫 접속,마지막,횟수,머문 시간(분)'].concat(Object.values(V).filter(r => !isWorld(vw) || (r.w || []).includes(vw)).sort((a, b) => a.first - b.first).map(r => [q(r.n), q(r.p || ''), q((r.w || []).map(w => WL[w] || w).join(' ')), fmtHM(r.first), fmtHM(r.last), r.cnt, Math.round(r.ms / 60000)].join(',')));
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="mbworld-visits-${isWorld(vw) ? vw + '-' : ''}${d}.csv"` }); res.end('﻿' + lines.join('\n')); return;
     }
     const aw = (u0.searchParams.get('w') || '').toLowerCase(), back = '/admin?key=' + encodeURIComponent(ADMIN_KEY) + (isWorld(aw) ? '&w=' + aw + '#w-' + aw : '');
     if (u0.pathname === '/admin/rotate' && req.method === 'POST') {
@@ -204,7 +225,10 @@ const server = http.createServer((req, res) => {
     }
     if (u0.pathname === '/admin/chatdel' && req.method === 'POST' && isWorld(aw)) {
       const id = u0.searchParams.get('id') || ''; store.chatW[aw] = (store.chatW[aw] || []).filter(x => x.id !== id); save();
-      broadcast({ type: 'chatdel', id }, null, aw); res.writeHead(303, { location: back }); res.end(); return;
+      broadcast({ type: 'chatdel', id }, null, aw); res.writeHead(303, { location: u0.searchParams.get('from') === 'log' ? '/admin/chatlog?key=' + encodeURIComponent(ADMIN_KEY) + '&w=' + aw : back }); res.end(); return;
+    }
+    if (u0.pathname === '/admin/chatlog') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(chatLogPage(isWorld(aw) ? aw : 'all')); return;
     }
     if (u0.pathname === '/admin/wnews' && req.method === 'POST' && isWorld(aw)) {
       let body = ''; req.on('data', d => { body += d; if (body.length > 8000) req.destroy(); });
@@ -250,7 +274,7 @@ const server = http.createServer((req, res) => {
     fs.stat(f, (err, st) => {
       if (err) { res.writeHead(404); res.end(); return; }
       const range = req.headers.range;
-      const base = { 'content-type': STATIC[urlPath], 'accept-ranges': 'bytes', 'cache-control': urlPath.startsWith('/go610/') ? 'no-cache' : 'public, max-age=3600', 'last-modified': st.mtime.toUTCString() };
+      const base = { 'content-type': STATIC[urlPath], 'accept-ranges': 'bytes', 'cache-control': urlPath.startsWith('/go610/') ? 'no-cache' : urlPath.endsWith('.mp3') ? 'public, max-age=604800' : 'public, max-age=3600', 'last-modified': st.mtime.toUTCString() };
       if (range) {
         const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
         let start = m[1] ? parseInt(m[1], 10) : 0, end = m[2] ? parseInt(m[2], 10) : st.size - 1;
