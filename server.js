@@ -63,7 +63,7 @@ function normStats(s) {
   return {
     pts: num(s.pts, 0, 1e9), bolts: num(s.bolts, 0, 1e9), set: num(s.set, 0, 107), best: num(s.best, 0, 36e5), race: num(s.race, 0, 36e5), gp: num(s.gp, 0, 36e5),
     g610: num(s.g610, 0, 15), smash: num(s.smash, 0, 9999), streak: num(s.streak, 0, 9999), last: clean(s.last, 10), days: num(s.days, 0, 99999),
-    day: { d: clean(d.d, 10), polish: num(d.polish, 0, 99), coffee: num(d.coffee, 0, 99), laps: num(d.laps, 0, 999), quiz: num(d.quiz, 0, 1), wish: num(d.wish, 0, 1), zen: num(d.zen, 0, 1), tr: num(d.tr, 0, 1023), ring: num(d.ring, 0, 99), bolt: num(d.bolt, 0, 999), smash: num(d.smash, 0, 99) },
+    day: { d: clean(d.d, 10), polish: num(d.polish, 0, 99), coffee: num(d.coffee, 0, 99), laps: num(d.laps, 0, 999), quiz: num(d.quiz, 0, 1), wish: num(d.wish, 0, 1), zen: num(d.zen, 0, 1), tr: num(d.tr, 0, 1023), ring: num(d.ring, 0, 99), bolt: num(d.bolt, 0, 999), smash: num(d.smash, 0, 99), gift: num(d.gift, 0, 1) },
   };
 }
 
@@ -307,7 +307,7 @@ const online = new Map(); // ws -> client
 
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function broadcast(obj, except, world) { const s = JSON.stringify(obj); for (const [ws, c] of online) if (ws !== except && ws.readyState === 1 && (!world || c.world === world)) ws.send(s); }
-function peerOf(c) { return { id: c.id, lv: c.lv || 0, sk: c.sk || 0, g: c.g || 0, n: c.n, p: c.p, c: c.c, x: c.x, y: c.y, h: c.h, m: c.m, s: c.s || 0, v: c.v || 0, ca: c.ca || 0, e: c.e, et: c.et }; }
+function peerOf(c) { return { id: c.id, lv: c.lv || 0, sk: c.sk || 0, g: c.g || 0, n: c.n, p: c.p, c: c.c, x: c.x, y: c.y, h: c.h, m: c.m, s: c.s || 0, xm: c.xm || 0, v: c.v || 0, ca: c.ca || 0, e: c.e, et: c.et }; }
 
 function boardPayload(world) {
   const players = Object.entries(store.players).filter(([, p]) => (p.ws || []).includes(world)).map(([tok, p]) => ({
@@ -339,7 +339,7 @@ wss.on('connection', (ws, req) => {
 
     if (m.type === 'hello') {
       if (ACCESS_CODE && clean(m.code, 32) !== ACCESS_CODE) { send(ws, { type: 'denied', reason: 'code' }); return; }
-      c.ns = Math.abs(m.ns | 0); c.n = nickOf(c.ns); c.p = ''; c.c = color(m.c); c.lv = Math.max(0, Math.min(5, m.lv | 0)); c.sk = Math.max(0, Math.min(c.lv, m.sk | 0)); c.g = Math.max(0, Math.min(4, m.g | 0));
+      c.ns = Math.abs(m.ns | 0); c.n = nickOf(c.ns); c.p = ''; c.c = color(m.c); c.xm = Math.max(0, Math.min(2, m.xm | 0)); c.lv = Math.max(0, Math.min(5, m.lv | 0)); c.sk = Math.max(0, Math.min(c.lv, m.sk | 0)); c.g = Math.max(0, Math.min(4, m.g | 0));
       c.x = num(m.x, -2400, 4800); c.y = num(m.y, -1800, 3300);
       c.token = /^[a-z0-9]{8,64}$/i.test(m.token || '') ? m.token : crypto.randomBytes(12).toString('hex');
       // same person in another tab: keep only the newest
@@ -359,7 +359,7 @@ wss.on('connection', (ws, req) => {
     if (!c.joined) return;
 
     if (m.type === 'state') {
-      c.lv = Math.max(0, Math.min(5, m.lv | 0)); c.sk = Math.max(0, Math.min(c.lv, m.sk | 0)); c.g = Math.max(0, Math.min(4, m.g | 0));
+      c.xm = Math.max(0, Math.min(2, m.xm | 0)); c.lv = Math.max(0, Math.min(5, m.lv | 0)); c.sk = Math.max(0, Math.min(c.lv, m.sk | 0)); c.g = Math.max(0, Math.min(4, m.g | 0));
       c.x = num(m.x, -2400, 4800); c.y = num(m.y, -1800, 3300); c.h = Math.max(-7, Math.min(7, +m.h || 0)); c.m = m.m ? 1 : 0; c.s = m.s ? 1 : 0; c.v = Math.max(0, Math.min(3, m.v | 0)); c.ca = Math.max(-1e4, Math.min(1e4, +m.ca || 0));
       if (typeof m.e === 'string') { c.e = clean(m.e, 4); c.et = num(m.et, 0, 9e15); }
       broadcast({ type: 'peer', ...peerOf(c) }, ws, c.world);
